@@ -53,3 +53,19 @@ rsconnect/
 src/*.o
 src/*.so
 src/*.dll
+
+# User
+.Rproj.user
+*.Rproj
+.Rhistory
+.RData
+.httr-oauth
+.DS_Store
+.quarto
+.RDataTmp
+#*.csv
+*.xml
+*.txt
+rsconnect
+*_cache
+*_files
