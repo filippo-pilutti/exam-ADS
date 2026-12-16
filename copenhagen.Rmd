@@ -5,7 +5,7 @@ date: "`r Sys.Date()`"
 output:
   prettydoc::html_pretty:
     theme: tactile
-    highlight: github
+    highlight: pygments
     toc: true
 ---
 
@@ -13,4 +13,271 @@ output:
 # cache results
 knitr::opts_chunk$set(cache=TRUE, echo = TRUE, eval = TRUE, message=FALSE, warning = FALSE, fig.align='center')
 ```
+
+# Introduction
+
+The [Copenhagen Networks Study](https://doi.org/10.1038/s41597-019-0325-x) dataset consists of the networks of interactions among about 700 students at the Technical University of Denmark (DTU). Participants were given smartphones that recorded physical proximity to other participants (via Bluetooth), phone calls and text messages; their Facebook friendships were also collected. The data cover a period of **four weeks**, during which Bluetooth scans were performed every five minutes.
+
+The data are organised in four networks (or **layers**) defined on the same set of people:
+
+| Layer        | Meaning                                                   | Type                  | Edge attributes          |
+|--------------|-----------------------------------------------------------|-----------------------|--------------------------|
+| `bt`         | physical proximity, detected by Bluetooth every 5 minutes | undirected, temporal  | `timestamp`, `rssi`      |
+| `calls`      | phone calls                                               | directed, temporal    | `timestamp`, `duration`  |
+| `sms`        | text messages                                             | directed, temporal    | `timestamp`              |
+| `fb_friends` | Facebook friendships                                      | undirected, static    | none                     |
+
+* `timestamp` is measured in seconds from the beginning of the observation period;
+* `rssi` (received signal strength indicator, in dBm) is a proxy of physical distance: the closer to 0, the closer the two phones;
+* `duration` is the length of a call in seconds (-1 for a missed call);
+* nodes have a single attribute, `female` (1 = female, 0 = male, -1 = unknown).
+
+We use the version of the data distributed by the [Netzschleuder](https://networks.skewed.de/net/copenhagen) network catalogue.
+
+> Reference: P. Sapiezynski, et al., "Interaction data from the Copenhagen Networks Study." Scientific Data 6, 315 (2019)
+
+
+# Loading the data
+
+The files are already downloaded and store in the folder `Data/`.
+For every layer we call the two endpoints of an interaction `from` and `to`, so that all layers share the same structure.
+
+## Packages and setup {-}
+
+```{r packages}
+library(tidyverse)
+library(readr)
+library(ggplot2)
+```
+
+## Nodes
+
+```{r}
+nodes <- read_csv(
+  "Data/genders.csv",
+  comment = "#",
+  col_names = c("id", "female")
+)
+nodes
+```
+
+## Bluetooth proximity
+
+This is the largest file (about 5.5 million rows). We declare all four columns as integers (`col_types = "iiii"`): reading is faster and uses less memory than letting `read_csv` guess the types.
+
+```{r}
+bt_raw <- read_csv(
+  "Data/bt_symmetric.csv",
+  comment = "#",
+  col_names = c("timestamp", "from", "to", "rssi"),
+  col_types = "iiii"
+)
+bt_raw
+```
+
+## Calls and text messages
+
+These two files have a normal header, so we only need to rename the columns.
+
+```{r}
+calls <- read_csv("Data/calls.csv") |>
+  rename(
+    from = caller,
+    to = callee
+  )
+sms <- read_csv("Data/sms.csv") |>
+  rename(
+    from = sender,
+    to = recipient
+  )
+
+calls
+sms
+
+```
+
+## Facebook friendships
+
+```{r}
+fb <- read_csv(
+  "Data/fb_friends.csv",
+  comment = "#",
+  col_names = c("from", "to")
+)
+fb
+```
+
+
+# First exploration
+
+## Size of the layers
+
+```{r}
+tibble(
+  layer = c("bt (raw)", "calls", "sms", "fb_friends"),
+  rows = c(nrow(bt_raw), nrow(calls), nrow(sms), nrow(fb))
+)
+```
+
+## Inspect the Bluetooth file
+
+Not every row of the file represents a contact between two participants. We use the value of `to` to classify the rows accordingly.
+
+```{r}
+bt_raw |>
+  mutate(
+    type = case_when(
+      to == -1 ~ "empty scan",
+      to == -2 ~ "device outside of study",
+      TRUE ~ "contact between two participants"
+    )
+  ) |>
+  count(type) |>
+  mutate(share = n / sum(n))
+```
+
+Only the contacts between participants are useful for our analysis, so we can safely drop the other two types of rows.
+
+```{r}
+bt <- bt_raw |>
+  filter(to >= 0)
+
+# Rows eliminated
+nrow(bt_raw) - nrow(bt)
+```
+
+Each remaining row means: *at time `timestamp`, the phones of `from` and `to` were close to each other*. The same pair of students appears many times, once for every 5-minute scan in which they were detected together. The number of distinct pairs is then much smaller than the number of rows:
+
+```{r}
+bt |>
+  mutate(
+    a = pmin(from, to), # sort the two ids so each pair is counted once
+    b = pmax(from, to)
+  ) |>
+  distinct(a, b) |>
+  nrow()
+```
+
+## Time
+
+Timestamps are in seconds. We check the total length of the observation period in days and the time difference between scans.
+
+```{r}
+# Total days
+max(bt$timestamp) / (60 * 60 * 24)
+
+# Timestamp step
+bt |>
+  distinct(timestamp) |>
+  arrange(timestamp) |>
+  mutate(step = timestamp - lag(timestamp)) |>
+  count(step, sort = TRUE) |>
+  head()
+```
+
+## Signal strength (rssi)
+
+The RSSI tells us how close two phones were.
+
+```{r}
+summary(bt$rssi)
+
+bt |> ggplot(aes(x = rssi)) +
+  geom_histogram(binwidth = 1, fill = "firebrick") +
+  labs(
+    x = "RSSI (dBm)",
+    y = "Number of detections",
+    title = "Bluetooth signal strength"
+  ) +
+  theme_minimal()
+```
+
+RSSI values typically range from -100dBm (bottom limit to establish a connection) to -30 dBm (really strong connection), so positive values are suspicious:
+
+```{r}
+bt |> filter(rssi >= 0)
+```
+
+We will decide how to treat these values and which RSSI threshold to use to define a "close" contact later, when we build the proximity network.
+
+## Calls
+
+A duration of -1 means an unanswered call.
+
+```{r}
+calls |>
+  mutate(unanswered = duration == -1) |>
+  count(unanswered)
+
+# Distribution of answered calls
+summary(calls$duration[calls$duration >= 0])
+```
+
+## Self-loops
+
+We want to check if there are any interactions between a person with themself, which do not make sense in a social network.
+
+```{r}
+tibble(
+  layer = c("bt", "calls", "sms", "fb"),
+  self_loops = c(
+    sum(bt$from == bt$to),
+    sum(calls$from == calls$to),
+    sum(sms$from == sms$to),
+    sum(fb$from == fb$to)
+  )
+)
+```
+
+We find 11 self-loops in facebook friends. We can remove them, because they don't make sense in a social network setting.
+
+```{r}
+fb <- fb |>
+  filter(from != to)
+```
+
+## Participants
+
+How many people appear in each layer?
+
+```{r}
+nodes_bt = unique(c(bt$from, bt$to))
+nodes_calls = unique(c(calls$from, calls$to))
+nodes_sms = unique(c(sms$from, sms$to))
+nodes_fb = unique(c(fb$from, fb$to))
+
+tibble(
+  layer = c("bt", "calls", "sms", "fb"),
+  nodes = c(length(nodes_bt), length(nodes_calls), length(nodes_sms), length(nodes_fb))
+)
+```
+
+All participants together, and the gender composition:
+
+```{r}
+all_nodes <- unique(c(nodes_bt, nodes_calls, nodes_sms, nodes_fb))
+
+length(all_nodes)
+
+nodes |>
+  count(female) |>
+  mutate(share = n / sum(n))
+```
+
+How many participants are present in all four layers?
+
+```{r}
+length(Reduce(intersect, list(nodes_bt, nodes_calls, nodes_sms, nodes_fb)))
+```
+
+
+
+
+
+
+
+
+
+
+
 

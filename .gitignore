@@ -69,3 +69,4 @@ src/*.dll
 rsconnect
 *_cache
 *_files
+Data/*.README
