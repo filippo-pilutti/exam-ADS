@@ -48,17 +48,20 @@ For every layer we call the two endpoints of an interaction `from` and `to`, so 
 library(tidyverse)
 library(readr)
 library(ggplot2)
+library(igraph)
+library(tidygraph)
+library(ggraph)
 ```
 
 ## Nodes
 
 ```{r}
-nodes <- read_csv(
+genders <- read_csv(
   "Data/genders.csv",
   comment = "#",
   col_names = c("id", "female")
 )
-nodes
+genders
 ```
 
 ## Bluetooth proximity
@@ -259,7 +262,7 @@ all_nodes <- unique(c(nodes_bt, nodes_calls, nodes_sms, nodes_fb))
 
 length(all_nodes)
 
-nodes |>
+genders |>
   count(female) |>
   mutate(share = n / sum(n))
 ```
@@ -270,6 +273,212 @@ How many participants are present in all four layers?
 length(Reduce(intersect, list(nodes_bt, nodes_calls, nodes_sms, nodes_fb)))
 ```
 
+# Building the networks
+
+Moving from each layer, we now build the networks with `igraph`. All layers share the same table of nodes, with the gender of each participant. We will need to add `unknown` for participants that are present in the layers but missing from `genders.csv`.
+
+```{r}
+nodes <- tibble(id = all_nodes) |>
+  left_join(genders, by = "id") |>
+  mutate(
+    gender = case_when(
+      female == 1 ~ "female",
+      female == 0 ~ "male",
+      TRUE ~ "unknown"
+    )
+  ) |>
+  select(id, gender) |>
+  arrange(id)
+
+nodes |> 
+  count(gender) |>
+  ggplot(aes(x = gender, y = n, fill = gender)) +
+  geom_col() +
+  geom_text(aes(label = n), vjust = -0.5) +
+  scale_fill_manual(values = c(
+    "male" = "#80B1D3",
+    "female" = "#E78AC3",
+    "unknown" = "#B3B3B3"
+  )) +
+  labs(
+    x = "Gender",
+    y = "",
+    title = "Gender distribution"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+## Bluetooth: building a proximity network
+
+Every 5 minutes each phone performs a short Bluetooth scan and records the nearby phones at that moment. A row of the layer `bt` is a snapshot: at time `timestamp` the two phones were close. It does not tell us how long the two students were together.
+
+To create the network we aggregate the detections: two students are connected if they were detected together at least once, and the edge **weight** is the number of scans between them.
+
+The weight represents a relative indicator of the intensity of the contact. The scans sample time at regular intervals, so pairs that spend more time together tend to appear in more scans. However, a single detection may correspond to an encounter of a few seconds or of almost ten minutes, and a short encounter may fall between two scans and not be recorded at all; this is a limitation of the experiment.
+
+We use the RSSI value to decide when a contact can be considered close, through a threshold. A Bluetooth signal reaches about 10 meters, so we have to find a correct value for the threshold. Following Stopczynski, Pentland and Lehmann (2018), who analysed the same data, we consider a detection as a **close contact** if `rssi >= -75` dBm, which corresponds approximately to a distance of one meter. We also remove the detections with a positive RSSI, which are measurement errors.
+
+```{r}
+rssi_threshold <- -75
+
+# All detections, except positive ones
+bt_all_edges <- bt |>
+  filter(rssi < 0) |>
+  # keep only one per pair, undirected network
+  mutate(a = pmin(from, to), b = pmax(from, to)) |> 
+  count(a, b, name = "weight") |>
+  rename(from = a, to = b)
+
+# close contacts only
+bt_edges <- bt |>
+  filter(rssi < 0 & rssi >= rssi_threshold) |>
+  # keep only one per pair, undirected network
+  mutate(a = pmin(from, to), b = pmax(from, to)) |> 
+  count(a, b, name = "weight") |>
+  rename(from = a, to = b)
+
+summary(bt_edges$weight)
+```
+
+**Limitation.** Since proximity is sampled only every 5 minutes, short contacts are under-represented in the data.
+
+Which fraction of the total detections are close contacts?
+
+```{r}
+mean(bt$rssi >= rssi_threshold & bt$rssi < 0)
+```
+Only 18% of the total detections can be considered close contacts.
+
+## Calls, text messages and Facebook
+
+For calls and messages the edges are directed (from the caller or sender to the receiver), and the weight is the number of calls or messages between the two people. For our purposes, we can ignore the duration of the calls. Facebook connections edges are undirected and have no weight.
+
+```{r}
+calls_edges <- calls |>
+  count(from, to, name = "weight")
+
+sms_edges <- sms |>
+  count(from, to, name = "weight")
+
+fb_edges <- fb |>
+  mutate(a = pmin(from, to), b = pmax(from, to)) |>
+  distinct(a, b) |>
+  rename(from = a, to = b)
+
+summary(calls_edges$weight)
+summary(sms_edges$weight)
+```
+
+## Build the `igraph` objects
+
+Each network contains only the people appearing in that layer. We define a helper function that selects these nodes from the common node table and builds the graph.
+
+```{r}
+build_layer_network <- function(edges, directed) {
+  layer_nodes <- filter(nodes, id %in% c(edges$from, edges$to))
+  graph_from_data_frame(edges, directed = directed, vertices = layer_nodes)
+}
+
+bt_all_graph <- build_layer_network(bt_all_edges, directed = FALSE)
+bt_graph <- build_layer_network(bt_edges, directed = FALSE)
+calls_graph <- build_layer_network(calls_edges, directed = TRUE)
+sms_graph <- build_layer_network(sms_edges, directed = TRUE)
+fb_graph <- build_layer_network(fb_edges, directed = FALSE)
+
+bt_graph
+```
+
+## First comparison of the networks
+
+For every network we compute the number of nodes and edges, the density (the fraction of possible edges that are present) and the connected components. For the directed layers we ignore the direction of the edges for now.
+
+```{r}
+layer_summary <- function(g, name) {
+  comp <- components(g, mode = "weak")
+  tibble(
+    layer = name,
+    nodes = vcount(g),
+    edges = ecount(g),
+    density = edge_density(g),
+    mean_degree = mean(degree(g)),
+    components = comp$no,
+    giant_size = max(comp$csize)
+  )
+}
+
+bind_rows(
+  layer_summary(bt_all_graph, "bt (all detections)"),
+  layer_summary(bt_graph, "bt (close contacts)"),
+  layer_summary(calls_graph, "calls"),
+  layer_summary(sms_graph, "sms"),
+  layer_summary(fb_graph, "fb")
+)
+```
+
+The comparison highlights strong differences between the layers:
+
+* **Bluetooth without a distance threshold** connects one third of all possible pairs (density 0.33). A Bluetooth scan reaches about 10 meters, so this network mostly records students who were in the same room at the same time, such as a lecture hall, rather than actual interactions. This confirms the need for a distance threshold.
+* **Close contacts** keep less than one third of the edges (23,669 out of 79,530) and the density drops to 0.10. The network is still almost completely connected: the giant component contains 673 of the 675 students. On average each student has about 70 close contacts, so physical proximity remains by far the densest layer.
+* **Facebook** is sparser (density 0.02, about 16 friends per student on average) but forms a single connected component that includes all 800 participants.
+* **Calls and text messages** are very sparse and fragmented: they split into 57 and 46 weakly connected components, and the largest one contains only 65% (calls) and 80% (sms) of the nodes. Students call or text only a few close friends. Moreover, only communications between participants are recorded, so contacts with people outside the study are missing.
+
+
+## First visualization of the networks
+
+We draw each network coloring the nodes by gender. When a layer has edge weights (Bluetooth, calls and text messages), the transparency of an edge follows its weight, so that strong ties stand out and occasional ones fade into the background; Facebook friendships have no weight and are drawn with a constant transparency. Weights are very skewed (a few pairs have many more interactions than all the others), so we map them on a logarithmic scale.
+
+```{r}
+plot_layer <- function(g, title, layout) {
+  set.seed(42)
+  
+  # when the layer's edges have a weight, transparency follows its value
+  if ("weight" %in% edge_attr_names(g)) {
+    edge_layer <- geom_edge_link(aes(alpha = weight))
+  } else {
+    edge_layer <- geom_edge_link(alpha = 0.1)
+  }
+  
+  g |> ggraph(layout = layout) +
+    edge_layer +
+    scale_edge_alpha(range = c(0.2, 0.85), trans = "log10") +
+    geom_node_point(aes(color = gender), size = 2) +
+    scale_color_manual(values = c(
+      "male" = "#80B1D3",
+      "female" = "#E78AC3",
+      "unknown" = "#B3B3B3"
+      )) +
+    labs(
+      title = title,
+      color = "Gender",
+      edge_alpha = "Weight"
+    ) +
+    coord_fixed() +
+    theme_graph()
+}
+```
+
+The close-contact network still has thousands of edges, so for a simple first visualization and to understand its general structure we draw only the **strong ties**: pairs detected close to each other in at least 12 scans over the total period of the experimentation.
+
+```{r, fig.width = 10}
+# Strong ties of bt connections
+bt_strong_graph <- subgraph_from_edges(
+  bt_graph,
+  E(bt_graph)[weight >= 12],
+  delete.vertices = TRUE
+)
+
+plot_layer(
+  bt_strong_graph,
+  "Bluetooth: close contacts detected in at least 12 scans.",
+  layout = "stress")
+```
+
+```{r, fig.width=10}
+plot_layer(calls_graph, "Phone calls", layout = "fr")
+plot_layer(sms_graph, "Text messages", layout = "fr")
+plot_layer(fb_graph, "Facebook friendships", layout = "kk")
+```
 
 
 
@@ -280,4 +489,11 @@ length(Reduce(intersect, list(nodes_bt, nodes_calls, nodes_sms, nodes_fb)))
 
 
 
+
+
+
+# References
+
+* P. Sapiezynski, A. Stopczynski, D. D. Lassen, S. Lehmann, "Interaction data from the Copenhagen Networks Study", *Scientific Data* 6, 315 (2019). [doi:10.1038/s41597-019-0325-x](https://doi.org/10.1038/s41597-019-0325-x)
+* A. Stopczynski, A. Pentland, S. Lehmann, "How Physical Proximity Shapes Complex Social Networks", *Scientific Reports* 8, 17722 (2018). [doi:10.1038/s41598-018-36116-6](https://doi.org/10.1038/s41598-018-36116-6)
 
