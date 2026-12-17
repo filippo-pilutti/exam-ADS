@@ -36,6 +36,24 @@ We use the version of the data distributed by the [Netzschleuder](https://networ
 
 > Reference: P. Sapiezynski, et al., "Interaction data from the Copenhagen Networks Study." Scientific Data 6, 315 (2019)
 
+# Research questions
+
+The Copenahgen Networks Study shows that the same students are connected together by different means, formin4 four different distinct networks, defined by: physical proximity, phone calls, text messages and online friendships. The central question of this project is:
+
+**How does the definition of a social link change the structure of a social network and the way things spread on it, from a contagious disease to a piece of news?**
+
+We address it through five research questions.
+
+**RQ1 - Structure.** Are the properties of real-world networks shown in the four layers? We study connected components and the giant component, distances (small-world effect), degree distribution, transitivity and reciprocity, and we compare each layer with random and preferential-attachment networks of the same size.
+
+**RQ2 - Communities.** Are students organized in groups, and how the different groups relate to each other? We detect communities and measure their modularity and compare the groups found across the different layers.
+
+**RQ3 - Overlap between layers.** Do the layers describe the same relationships and find the same important people? We measure how much the edges and the neighborhoods of the students overlap across layers, compare centrality rankings, and model whether online and phone ties predict the intensity of physical contacts.
+
+**RQ4 - Spreading processes.** Each layer supports a different kind of infection: a respiratory disease spreads through physical proximity, while news and rumours spread through calls, text messages and online social networks. We simulate SIR processes on each layer and compare how far and how fast they spread, how the outcome relates to the network structure, and whther the students who spread a disease the most are also those who spread information the most. For the disease, we also test how sensitive the results are to the definition of a close contact.
+
+**RQ5 - Containment.** Which students should be immunized to contain an epidemic on the physical network, and can phone and or online data identify them when proximity data are not available? We compare random immunization, targeting of central nodes in each layer, and acquaintance immunization, considering the giant component, percolation, and the size of simulated epidemics.
+
 
 # Loading the data
 
