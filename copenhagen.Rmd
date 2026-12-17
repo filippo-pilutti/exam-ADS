@@ -14,6 +14,7 @@ output:
 knitr::opts_chunk$set(cache=TRUE, echo = TRUE, eval = TRUE, message=FALSE, warning = FALSE, fig.align='center')
 ```
 
+<!-- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
 # Introduction
 
 The [Copenhagen Networks Study](https://doi.org/10.1038/s41597-019-0325-x) dataset consists of the networks of interactions among about 700 students at the Technical University of Denmark (DTU). Participants were given smartphones that recorded physical proximity to other participants (via Bluetooth), phone calls and text messages; their Facebook friendships were also collected. The data cover a period of **four weeks**, during which Bluetooth scans were performed every five minutes.
@@ -36,6 +37,8 @@ We use the version of the data distributed by the [Netzschleuder](https://networ
 
 > Reference: P. Sapiezynski, et al., "Interaction data from the Copenhagen Networks Study." Scientific Data 6, 315 (2019)
 
+
+<!-- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
 # Research questions
 
 The Copenahgen Networks Study shows that the same students are connected together by different means, formin4 four different distinct networks, defined by: physical proximity, phone calls, text messages and online friendships. The central question of this project is:
@@ -55,6 +58,7 @@ We address it through five research questions.
 **RQ5 - Containment.** Which students should be immunized to contain an epidemic on the physical network, and can phone and or online data identify them when proximity data are not available? We compare random immunization, targeting of central nodes in each layer, and acquaintance immunization, considering the giant component, percolation, and the size of simulated epidemics.
 
 
+<!-- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
 # Loading the data
 
 The files are already downloaded and store in the folder `Data/`.
@@ -129,6 +133,7 @@ fb
 ```
 
 
+<!-- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
 # First exploration
 
 ## Size of the layers
@@ -291,6 +296,7 @@ How many participants are present in all four layers?
 length(Reduce(intersect, list(nodes_bt, nodes_calls, nodes_sms, nodes_fb)))
 ```
 
+<!-- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
 # Building the networks
 
 Moving from each layer, we now build the networks with `igraph`. All layers share the same table of nodes, with the gender of each participant. We will need to add `unknown` for participants that are present in the layers but missing from `genders.csv`.
@@ -499,6 +505,97 @@ plot_layer(fb_graph, "Facebook friendships", layout = "kk")
 ```
 
 
+<!-- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
+# RQ1 - Structure
+
+> Are the properties of real-world networks shown in the network?
+
+We answer this question considering these aspects of the layers' networks:
+
+1. connected components and the giant component,
+2. distances and small-world effect,
+3. degree distribution,
+4. transitivity and reciprocity,
+5. comparison with random and preferential-attachment networks.
+
+For the physical contacts layer we use the close-contact network (`bt_graph`), the one that represents actual interactions.
+
+## Connected components
+
+A **connected component** is a maximal set of nodes in an undirected graph in which every pair is connected by a path. Usually in real-world networks there is a **giant component** that contains most of the nodes.
+
+Calls and text messages are directed. For these two cases we consider two notions:
+
+* **weakly connected components** are obtained by ignoring the direction of the edges,
+* **strongly connected components** consider the direction of the edges: every student can reach every other student following the directions of the edges.
+
+For undirected networks, these two notions coincide.
+
+```{r}
+component_summary <- function(g, name) {
+  weak <- components(g, mode = "weak")
+  strong <- components(g, mode = "strong")
+  tibble(
+    layer = name,
+    nodes = vcount(g),
+    weak_components = weak$no,
+    giant_weak = max(weak$csize),
+    giant_weak_share = giant_weak / nodes,
+    strong_components = strong$no,
+    giant_strong = max(strong$csize),
+    giant_strong_share = giant_strong / nodes
+  )
+}
+
+bind_rows(
+  component_summary(bt_graph, "bt (close contacts)"),
+  component_summary(calls_graph, "calls"),
+  component_summary(sms_graph, "sms"),
+  component_summary(fb_graph, "fb")
+)
+```
+
+How large are the components outside the giant one? We look at the distribution of the sizes of the weak components in the two fragmented layers:
+
+```{r}
+component_sizes <- function(g, name) {
+  tibble(
+    layer = name,
+    size = components(g, mode = "weak")$csize
+  ) |>
+    count(layer, size, name = "components")
+}
+
+sizes_df <- bind_rows(
+  component_sizes(calls_graph, "calls"),
+  component_sizes(sms_graph, "sms")
+) |>
+  group_by(layer) |>
+  filter(size != max(size)) |>
+  ungroup()
+
+sizes_df
+
+sizes_df |> ggplot(aes(x = size, y = components, fill = layer)) +
+  geom_col() +
+  facet_wrap(~ layer, scales = "free_y") +
+  scale_x_continuous(breaks = scales::breaks_pretty()) +
+  labs(
+    title = "Distribution of weak component sizes for calls and sms layers",
+    subtitle = "Excluding the giant component",
+    x = "Component size (number of nodes)",
+    y = "Number of components"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+
+**Bluetooth** and **Facebook** behave like most real social networks, with almost all students belonging to the same giant component . Only one isolated pair is disconnected from the rest in the close-contact bt network.
+
+**Calls** and **text messages** are fragmented. Ignoring the direction, the giant component contains 65% of the students for calls and 80% for text messages. The other components are tiny: most of them are pairs (30 for calls, 34 for text messages) or groups of three or four people, who call or text only among themselves.
+
+Taking the direction into account, the difference between the two layers becomes striking: the giant strongly connected component contains 71% of the students for text messages but only 29% for calls. Many calls are never returned along a chain that leads back to the caller, while text messages are much more often part of a two-way conversation. We will measure this directly with the reciprocity.
 
 
 
