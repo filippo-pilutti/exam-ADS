@@ -598,13 +598,299 @@ sizes_df |> ggplot(aes(x = size, y = components, fill = layer)) +
 Taking the direction into account, the difference between the two layers becomes striking: the giant strongly connected component contains 71% of the students for text messages but only 29% for calls. Many calls are never returned along a chain that leads back to the caller, while text messages are much more often part of a two-way conversation. We will measure this directly with the reciprocity.
 
 
+## Distances and small-world effect
+
+We analyse two global measures that summarize the distances in the networks:
+
+* **mean distance** is the average geodesic distance between two pairs of nodes;
+* **diameter** is the largest geodesic distance.
+
+We also want to check the **small-world effect**, which is the observation that in most real networks the typical distance is surprisingly short compared to the number of nodes: network models suggest that it grows like $\log n$, where $n$ is the number of nodes.
+
+In this distance analysis, we ignore edge weights (`weights = NA`), since by default igraph considers them as a length when computing distances, rather than an intensity. For calls and messages, we ignore the direction (`directed = FALSE`), following the weak components: a conversation moves information in both directions.
+
+```{r}
+distance_summary <- function(g, name) {
+  tibble(
+    layer = name,
+    nodes = vcount(g),
+    log_nodes = log(nodes),
+    mean_distance = mean_distance(g, weights = NA, directed = FALSE),
+    diameter = diameter(g, weights = NA, directed = FALSE)
+  )
+}
+
+bind_rows(
+  distance_summary(bt_graph, "bt (close contacts)"),
+  distance_summary(calls_graph, "calls"),
+  distance_summary(sms_graph, "sms"),
+  distance_summary(fb_graph, "fb")
+)
+```
+
+We also want to take a look at the distribution of the distances.
+
+```{r, fig.width=10}
+distance_distribution <- function(g, name) {
+  paths <- distance_table(g, directed = FALSE)$res
+  tibble(
+    layer = name,
+    distance = seq_along(paths),
+    share = paths / sum(paths)
+  )
+}
+
+bind_rows(
+  distance_distribution(bt_graph, "bt (close contacts)"),
+  distance_distribution(calls_graph, "calls"),
+  distance_distribution(sms_graph, "sms"),
+  distance_distribution(fb_graph, "fb")
+) |>
+  ggplot(aes(x = distance, y = share)) +
+  geom_col(fill = "firebrick") +
+  facet_wrap(~ layer, scales = "free_x") +
+  labs(
+    x = "Geodesic distance",
+    y = "Share of connected pairs",
+    title = "Distribution of distances"
+  ) +
+  theme_minimal()
+```
+
+**Bluetooth** and **Facebook** are clearly small worlds. In the close-contact network two students are on average only 2 steps apart, and almost 80% of the pairs are at a distance of exactly 2: most students share at least 1 contact. The diameter is only 5. On Facebook the mean distance is about 3 and the diameter is 7. In both cases the distances are much shorter than $\log n \approx 6.5$.
+
+**Calls** and **text messages** behave differently. Within their components, the mean distance is about 7.3 and the diameter is 22 for calls and 20 for text messages, larger than $\log n \approx 6.3$. The distributions are wide: these sparse networks are made of long chains of people who call or text only a few others, so reaching someone may require many steps.
+
+In the last step of RQ1 we will compare these distances with random and preferential-attachment networks.
+
+
+## Degree distribution
+
+In most real networks the degree distribution is strongly **right-skewed**: most nodes have a small degree, while a few **hubs** have a rather large one. For calls and text messages we count the number of distinct people a student has interacted with, regardless of the direction. We therefore compute the degree on the undirected version of the network, counting each two-way relationship only once.
+
+```{r}
+contact_degree <- function(g, name) {
+  tibble(
+    layer = name,
+    degree = degree(as_undirected(g, mode = "collapse"))
+  )
+}
+
+degrees <- bind_rows(
+  contact_degree(bt_graph, "bt (close contacts)"),
+  contact_degree(calls_graph, "calls"),
+  contact_degree(sms_graph, "sms"),
+  contact_degree(fb_graph, "fb")
+)
+```
+
+```{r, fig.width=10}
+# Visualize the degree distribution
+degrees |> ggplot(aes(x = degree)) +
+  geom_histogram(fill = "firebrick") +
+  facet_wrap(~ layer, scales = "free") +
+  labs(
+    x = "Degree",
+    y = "Number of students",
+    title = "Degree distribution"
+  ) +
+  theme_minimal()
+```
+
+We measure the symmetry of the distribution with the **skewness**: positive values indicate a right-skewed distribution, values close to 0 a symmetric one. Also comparing mean and median, when the mean is clearly larger than the median, the distribution is right-skewed.
+
+```{r}
+skewness <- function(x) mean((x - mean(x))^3) / sd(x)^3
+
+degrees |>
+  group_by(layer) |>
+  summarise(
+    mean = mean(degree),
+    median = median(degree),
+    max = max(degree),
+    skewness = skewness(degree)
+  )
+```
+
+Finally, we plot the **complementary cumulative distribution function** (CCDF), the fraction of nodes with degree at least $k$, on log-log scales. If the degrees followed a power law $p_k = C k^{-\alpha}$, the CCDF would also be a power law and would appear as a straight line.
+
+```{r, fig.width=10}
+degree_ccdf <- degrees |>
+  count(layer, degree, name = "students") |>
+  group_by(layer) |>
+  arrange(degree, .by_group = TRUE) |>
+  mutate(ccdf = rev(cumsum(rev(students))) / sum(students)) |>
+  ungroup()
+
+degree_ccdf |> ggplot(aes(x = degree, y = ccdf, color = layer)) +
+  geom_point() +
+  geom_line() +
+  scale_x_log10() +
+  scale_y_log10() +
+  labs(
+    x = "Degree k (log scale)",
+    y = "P(degree >= k) (log scale)",
+    color = "Layer",
+    title = "Complementary cumulative degree distribution"
+  ) + 
+  theme_minimal()
+```
+
+
+**Bluetooth** has an almost symmetric distribution: mean(70) and median (66) are close and the skewness is low (0.6). The network is similar to a random one, with very active students but no extreme hubs.
+
+**Facebook** is clearly right-skewed (skewness 2.1, mean 16 against median 13): most students have less than 25 friends among other participants, while just a few have more than 60, up to 101.
+
+**Calls** and **text messages** are also right-skewed, but on a much smaller range.
+
+In the log-log plot none of the curves is a straight line: all of them bend downwards, especially the Bluetooth one. There is no evidence of a **power law**, so none of these networks can be called scale-free.
+
+
+## Transitivity and reciprocity
+
+We consider now two simple **motifs**, transitivity and reciprocity. We want to check if these small patterns will tell us something about the network's organization.
+
+### Transitivity
+
+The **transitivity coefficient** is the fraction of closed triads: it is the probability that two neighbors of a node are themselves connected, or, in social terms, that *the friend of my friend is also my friend*.
+
+In a random network with edge probability $p$ the transitivity is exactly $p$, because every edge is present independently of the others. The density of a network plays the role of $p$, so comparing transitivity and density tells us how much more clustered a network is than a random one. igraph ignores the direction of the edges when computing transitivity; we use the undirected version of the networks also for the density, so that the two quantities are comparable.
+
+```{r}
+transitivity_summary <- function(g, name) {
+  undirected <- as_undirected(g, mode = "collapse")
+  tibble(
+    layer = name,
+    transitivity = transitivity(undirected, type = "global"),
+    density = edge_density(undirected),
+    ratio = transitivity / density
+  )
+}
+
+bind_rows(
+  transitivity_summary(bt_graph, "bt (close contacts)"),
+  transitivity_summary(calls_graph, "calls"),
+  transitivity_summary(sms_graph, "sms"),
+  transitivity_summary(fb_graph, "fb"),
+)
+```
+
+All four layers are much more clustered than random networks with the same density. The ratio between transitivity and density is about 2.6 for Bluetooth, 12 for Facebook, and between 35 and 42 for calls and text messages. Social ties tend to close into triangles: two students who share a contact are likely to be in contact themselves.
+
+The Bluetooth network has the highest transitivity in absolute terms (0.28), but also the highest density, so it is the least clustered relative to chance: physical proximity also connects people who happen to share a room without forming a real group. Calls and text messages have lower transitivity (0.18 and 0.15) but are extremely sparse, so their triangles are far from random: people call and text within small circles of friends.
+
+High transitivity has consequences for spreading: in clustered networks many edges connect people who are already close, so a contagion tends to circulate inside a group before reaching the rest of the network.
+
+### Reciprocity
+
+Reciprocity considers the loops of lenth 2 in directed networks: A points to B and B points to A. Its value is the fraction of directed edges that are reciprocated, in out case how likely it is that someone you contact also contacts you back. We define it only for the two directed layers.
+
+```{r}
+tibble(
+  layer = c("calls", "sms"),
+  reciprocity = c(reciprocity(calls_graph), reciprocity(sms_graph))
+)
+```
+
+**Reciprocity** is high for text messages, with just about 7% of the messages not having a message back, and lower for calls (66%). Text messages are mostly two-way conversations, while about one third of the call relationships go in one direction only. This is consistent with the smaller giant strongly connected component that we found for calls.
+
+
+## Comparison with network models
+
+We will use two network models to compare our networks with:
+
+* the **random model** (Erdős-Rényi) - we use `sample_gnm(n, m)`, which places $m$ edges uniformly at random among $n$ nodes, so that the random network has exactly the same number of nodes and edges as the real one;
+* the **preferential-attachment model** (Barabási-Albert) - `sample_pa(n, m)` adds the nodes one at a time and connects each new node to $m$ existing nodes, chosen with probability proportional to their degree. To obtain about the same number of edges as the real network we choose $m$ equal to the number of edges divided by the number of nodes, rounded to an integer.
+
+For every layer we compute the main properties studied so far on the real network and on the model networks. All networks are treated as undirected. Since the model networks are random, we generate 10 of them for each model and average their properties.
+
+```{r}
+compute_metrics <- function(g) {
+  comp <- components(g)
+  d <- degree(g)
+  tibble(
+    edges = ecount(g),
+    giant_share = max(comp$csize / vcount(g)),
+    mean_distance = mean_distance(g, weights = NA),
+    transitivity = transitivity(g, type = "global"),
+    max_degree = max(d),
+    skewness = skewness(d)
+  )
+}
+
+compare_with_models <- function(g, name, simulations = 10) {
+  g <- as_undirected(g, mode = "collapse")
+  n = vcount(g)
+  m = ecount(g)
+  
+  real <- compute_metrics(g) |>
+    mutate(network = "real")
+  
+  random <- map_dfr(1:simulations, function(i) {
+    compute_metrics(sample_gnm(n, m))
+  }) |>
+    summarise(across(everything(), mean)) |>
+    mutate(network = "random")
+  
+  pa <- map_dfr(1:simulations, function(i) {
+    compute_metrics(sample_pa(n, m = max(1, round(m / n)), directed = FALSE))
+  }) |>
+    summarise(across(everything(), mean)) |>
+    mutate(network = "preferential attachment")
+  
+  bind_rows(real, random, pa) |>
+    mutate(layer = name) |>
+    select(layer, network, everything())
+}
+
+model_comparison <- bind_rows(
+  compare_with_models(bt_graph, "bt (close contacts)"),
+  compare_with_models(calls_graph, "calls"),
+  compare_with_models(sms_graph, "sms"),
+  compare_with_models(fb_graph, "fb"),
+)
+
+model_comparison
+```
+
+We plot each property with the real network and the two models side by side, to easily compare them.
 
 
 
-
-
-
-
+```{r, fig.width = 10}
+model_comparison |>
+  select(layer, network, giant_share, mean_distance, transitivity, skewness) |>
+  pivot_longer(
+    cols = c(giant_share, mean_distance, transitivity, skewness),
+    names_to = "property",
+    values_to = "value"
+  ) |>
+  mutate(
+    layer = factor(layer, levels = c("bt (close contacts)", "fb", "calls", "sms")),
+    network = factor(network, levels = c("preferential attachment", "random", "real")),
+    property = factor(
+      property,
+      levels = c("giant_share", "mean_distance", "transitivity", "skewness"),
+      labels = c("Giant component share", "Mean distance", "Transitivity", "Degree skewness")
+    )
+  ) |>
+  ggplot(aes(x = value, y = network, fill = network == "real")) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = signif(value, 3)), hjust = -0.15, size = 3) +
+  facet_grid(layer ~ property, scales = "free_x", switch = "y") +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.35))) +
+  scale_fill_manual(values = c("TRUE" = "firebrick", "FALSE" = "#BAB0AC"), guide = "none") +
+  labs(x = NULL, y = NULL, title = "Comparison with network models") +
+  theme_minimal() +
+  theme(
+    strip.placement = "outside",
+    strip.text.y.left = element_text(angle = 0, face = "bold"),
+    strip.text.x = element_text(face = "bold"),
+    panel.grid = element_blank(),
+    axis.text.x = element_blank(),
+    panel.spacing.x = unit(1, "lines")
+  )
+```
 
 
 # References
