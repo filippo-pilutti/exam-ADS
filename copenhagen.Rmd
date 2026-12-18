@@ -1059,14 +1059,21 @@ We now want visualize these communities inside their networks. We make these vis
 * **Layout that groups the communities**. We use the Fruchterman-Reingold layout, in which edges attract the nodes they connect. We give the edges inside a community a weight of 100 and the edges between different communities a weight of 1, so that the students of the same community are drawn close to each other. The weights are used only for the drawing, not for the communities, which are those found by Louvain.
 
 ```{r}
+community_colors <- c(hcl.colors(8, palette = "Dark 3"), "grey80")
+names(community_colors) <- c(paste("Community", 1:8), "Other")
+
 plot_communities <- function(g, communities, title, edge_alpha, top = 8) {
   g <- make_undirected(g)
   
   community_rank <- rank(-sizes(communities), ties.method = "first")
   node_rank <- community_rank[membership(communities)]
   
-  V(g)$community <- ifelse(node_rank <= top, paste("Community", node_rank), "Other")
-  V(g)$community <- factor(V(g)$community, levels = c(paste("Community", 1:top), "Other"))
+  V(g)$community <- ifelse(
+    node_rank <= top, paste("Community", node_rank), "Other"
+    )
+  V(g)$community <- factor(
+    V(g)$community, levels = c(paste("Community", 1:top), "Other")
+    )
   
   # TRUE for the edges between two different communities
   E(g)$between <- igraph::crossing(communities, g)
@@ -1078,9 +1085,6 @@ plot_communities <- function(g, communities, title, edge_alpha, top = 8) {
   # than edges between communities
   layout_weights <- ifelse(E(g)$between, 1, 100)
   coords <- layout_with_fr(g, weights = layout_weights)
-  
-  community_colors <- c(hcl.colors(top, palette = "Dark 3"), "grey80")
-  names(community_colors) <- c(paste("Community", 1:top), "Other")
   
   g |> ggraph(layout = "manual", x = coords[, 1], y = coords[, 2]) +
     geom_edge_link(alpha = edge_alpha, color = "grey50") +
@@ -1128,6 +1132,144 @@ plot_communities(
 
 In the **Bluetooth** network the communities are compact groups, but they are immersed in a dense web of edges between groups: students meet mostly inside their group, but also have many occasional close contacts with students of other groups. The **Facebook** communities are large and less compact, and the edges between them are numerous, in agreement with the lower modularity. In **calls and text messages** the colored communities are small and well separated, connected to each other by a few edges, and many students belong to the long chains and small groups drawn in grey.
 
+
+## Communities interaction
+
+Communities are not isolated: some edges connect students of different communities. We study these relations in two ways:
+
+1. we measure **how many edges cross** between communities in each layer;
+2. we build the **network of communities**, in which every node is a community and two communities are connected if at least one pair of their students is connected.
+
+### Edges between communities
+
+For each layer we compute two shares: `edges_between` is the share of edges that connect two students of different communities and `weight_between` is the share of the total weight carried by these edges.
+
+```{r}
+between_summary <- function(g, communities, name) {
+  g <- make_undirected(g)
+  
+  between <- igraph::crossing(communities, g)
+  
+  # Facebook has no weights, every edge counts 1
+  if ("weight" %in% edge_attr_names(g)) {
+    weights <- E(g)$weight
+  } else {
+    weights <- rep(1, ecount(g))
+  }
+  
+  tibble(
+    layer = name,
+    edges_between = mean(between),
+    weight_between = sum(weights[between]) / sum(weights)
+  )
+}
+
+map_dfr(names(layer_graphs), function(name) {
+  between_summary(layer_graphs[[name]], louvain_communities[[name]], name)
+})
+```
+In the **Bluetooth** network most edges (about 74%) connect students of different communities, but they carry only about 24% of the scans. Students have close contacts with many people outside their group, but these contacts are occasional: most of the time spent together happens inside the community. In **Facebook**, about 44% of the friendships connect different communities, a large share that agrees with the lower modularity. In **calls** and **text messages** only 12-17% of the edges cross communities, and they carry less than 4% of the calls and messages: phone communication stays almost entirely inside the groups.
+
+
+## Network of communities
+
+To see which communities are connected to which, we merge all the students of a community into a single node, and the edges between two communities become multiple edges between the two new nodes, and we merge them and count them: the attribute `pairs` is the number of pairs of students connected across the two communities. The edges inside a community become loops and are removed. We only keep the communities with at least 10 students.
+
+```{r}
+community_graph <- function(g, communities, min_size = 10) {
+  g <- make_undirected(g)
+  
+  # every edge is one pair of students
+  E(g)$pairs <- 1
+  
+  # one node per community
+  cg <- contract(g, membership(communities), vertex.attr.comb = "ignore")
+  
+  # merge the multiple edges counting the pairs
+  cg <- igraph::simplify(
+    cg,
+    remove.loops = TRUE,
+    edge.attr.comb = list(pairs = "sum", "ignore")
+  )
+  
+  V(cg)$students <- as.vector(sizes(communities))
+  V(cg)$rank <- rank(-V(cg)$students, ties.method = "first")
+  
+  induced_subgraph(cg, which(V(cg)$students >= min_size))
+}
+
+community_graphs <- map(names(layer_graphs), function(name) {
+  community_graph(layer_graphs[[name]], louvain_communities[[name]])
+})
+names(community_graphs) <- names(layer_graphs)
+```
+
+How connected are the communities to each other? The density of the network of communities is the share of pairs of communities connected by at least one edge.
+
+```{r}
+imap_dfr(community_graphs, function(cg, name) {
+  tibble(
+    layer = name,
+    communities = vcount(cg),
+    connections = ecount(cg),
+    density = edge_density(cg)
+  )
+})
+```
+
+We draw the network of communities: the size of a node is the number of students of the community, and the width of an edge is the number of pairs of students that connect the two communities. The 8 largest communities have the same number and color as in the previous plots.
+
+
+```{r}
+plot_community_graph <- function(cg, title, top = 8) {
+  V(cg)$label <- ifelse(V(cg)$rank <= top, V(cg)$rank, "")
+  V(cg)$community <- ifelse(
+    V(cg)$rank <= top, paste("Community", V(cg)$rank), "Other"
+    )
+  
+  coords <- layout_with_fr(cg, weights = E(cg)$pairs)
+  
+  cg |> ggraph(layout = "manual", x = coords[, 1], y = coords[, 2]) +
+    geom_edge_link(aes(width = pairs, alpha = pairs), color = "grey40") +
+    scale_edge_width(range = c(0.3, 4)) +
+    scale_edge_alpha(range = c(0.1, 0.8)) +
+    geom_node_point(aes(size = students, color = community)) +
+    geom_node_text(
+      aes(label = label), color = "white", size = 3, fontface = "bold"
+      ) +
+    scale_size(range = c(3, 14)) +
+    scale_color_manual(values = community_colors, guide = "none") +
+    labs(
+      title = title,
+      size = "Students",
+      edge_width = "Pairs of students",
+      edge_alpha = "Pairs of students"
+    ) +
+    coord_fixed() +
+    theme_graph()
+}
+```
+
+```{r, fig.width=9, fig.height=7}
+plot_community_graph(
+  community_graphs[["bt (close contacts)"]],
+  "Bluetooth (close contacts): network of communities"
+  )
+plot_community_graph(
+  community_graphs[["calls"]],
+  "Phone calls: network of communities"
+  )
+plot_community_graph(
+  community_graphs[["sms"]],
+  "Text messages: network of communities"
+  )
+plot_community_graph(
+  community_graphs[["fb"]],
+  "Facebook friendships: network of communities"
+  )
+```
+
+In **Bluetooth** and **Facebook** the network of communities is practically complete (density about 1): every community is connected to every other one. The connections, however, have very different strengths: a few pairs of communities share hundreds of pairs of students (in Bluetooth up to more than 400), and they are drawn close to each other, probably groups that share classrooms or courses, while most other connections are made of a few pairs. In **calls** and **text messages** the network of communities is sparse (density about 0.2): each community is connected to only a few others, through one or a few pairs of students, and some communities are not connected to any other. The groups of phone communication are almost separate worlds, linked by a few students who act as bridges. These differences matter for spreading processes (RQ4): on the physical network a disease can easily jump from one group to another, while on calls and text messages a piece of news has to pass through the few bridges between groups.
 
 
 
