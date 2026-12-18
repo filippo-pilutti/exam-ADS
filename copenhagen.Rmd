@@ -892,6 +892,248 @@ model_comparison |>
   )
 ```
 
+**Transitivity** is the property that most clearly separates the real networks from the models. The random networks have a transitivity equal to their density (0.10 for Bluetooth, 0.02 for Facebook, 0.004 for calls and text messages), and preferential attachment does not do much better. The real networks are much more clustered: social ties close into triangles, a feature that neither model reproduces.
+
+**Distances** are slightly longer in the real networks than in the random ones (for example 2.03 against 1.90 for Bluetooth and 2.98 against 2.71 for Facebook). Many edges connect students who already share a contact, so fewer edges act as shortcuts between distant parts of the network. All networks, real and artificial, remain small worlds.
+
+**Degree heterogeneity** places the real networks between the two models. The Bluetooth network (skewness 0.6, maximum degree 214) is close to the random model (0.1, 97) and far from preferential attachment (1.9, 235). Facebook (2.1, 101) is in the middle between random (0.2, 29) and preferential attachment (3.9, 122). Calls and text messages are more skewed than the random model but less than preferential attachment.
+
+**Calls and text messages** are more fragmented than random networks with the same number of edges: the giant component contains 65% and 80% of the students, against about 87% and 89% in the random model. Real communications concentrate inside small groups instead of spreading over the whole population. For these two sparse layers the preferential attachment model is a poor match: with $m = 1$ it generates a tree, which is always connected, has no triangles and slightly fewer edges than the real network.
+
+
+## Conclusions on RQ1
+
+The four layers share some of the typical properties of real-world social networks, but not all of them, and they differ strongly from each other:
+
+* **Bluetooth and Facebook** have a giant component that contains almost all students, very short distances (small-world effect) and a transitivity well above that of random networks. They differ in their degree distribution: physical proximity has a characteristic scale, like a random network, while Facebook is more heterogeneous, with a few highly connected students.
+* **Calls and text messages** are sparse and fragmented, with longer distances, strongly clustered small groups and right-skewed degrees on a narrow range. Text messages are almost always reciprocated, calls much less.
+* **None of the networks is scale-free**: their degree distributions do not follow a power law, and neither the random nor the preferential-attachment model fully describes them. The feature that all real layers share, and that the models miss, is the high clustering.
+
+These structural differences are the starting point for the next questions: who belongs to which group (RQ2), whether the layers connect the same people (RQ3), and how they shape spreading processes (RQ4 and RQ5).
+
+
+<!-- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
+# RQ2 - Communities
+
+The quality of a division in communities is measured by the **modularity** $Q$: the fraction of edges that fall inside the communities, minus the fraction we would expect if the edges were placed at random while preserving the degrees of the nodes. $Q$ is positive when there are more edges inside the groups than expected by chance, and the best division is the one with the highest $Q$.
+
+We analyze RQ2 in four steps:
+
+1. choose the community detection algorithm, comparing several ones;
+2. describe the communities found in each layer;
+3. study how the communities interact with each other, considering the edges that cross between them;
+4. compare the communities found in the different layers.
+
+As for RQ1, for the Bluetooth layer we use the close contacts.
+
+## Choice of the algorithm
+
+We compare several heuristic algorithms for community detection:
+
+* fast greedy
+* label propagation
+* leading eigenvector
+* Louvain
+* walktrap
+* infomap
+
+We don't consider other algorithms, such as edge betweenness or spinglass, since they can be rather slow and unefficient on larger networks like the Bluetooth one.
+
+Two choices about the input networks:
+
+* **Direction.** Modularity is defined for undirected networks, so the calls and text messages layers are made undirected: the two directions between the same pair of students become a single edge, whose weight is the sum of the two weights.
+* **Weights.** We keep the weights, since modularity is defined for multigraphs, where $A_{ij}$ is the number of edges between $i$ and $j$ and $k_i$ is the weighted degree. The weight of our edges is exactly a count (of scans, calls or messages), so a pair of students who met in 100 scans counts as 100 edges. In this way the communities group the students who spend more time together or communicate more, not only those who met at least once. The Facebook layer has no weights.
+
+```{r}
+community_algorithms <- list(
+  "Fast greedy" = cluster_fast_greedy,
+  "Label propagation" = cluster_label_prop,
+  "Leading eigenvector" = cluster_leading_eigen,
+  "Louvain" = cluster_louvain,
+  "Walktrap" = cluster_walktrap,
+  "Infomap" = cluster_infomap
+)
+
+# directed layers' edges turn one undirected edge per pair, with the sum of the weights
+make_undirected <- function(g) {
+  if (is_directed(g)) {
+    g <- as_undirected(g, mode = "collapse", edge.attr.comb = list(weight = "sum"))
+  }
+  g
+}
+
+compare_algorithms <- function(g, name) {
+  g <- make_undirected(g)
+  
+  map_dfr(names(community_algorithms), function(method) {
+    communities <- tryCatch(
+      community_algorithms[[method]](g),
+      error = function(e) NULL
+    )
+    
+    if (is.null(communities)) {
+      return(tibble(layer = name, method = method, modularity = NA, communities = NA))
+    }
+    
+    tibble(
+      layer = name,
+      method = method,
+      modularity = modularity(communities),
+      communities = length(communities)
+    )
+  })
+}
+
+communities_comparison <- bind_rows(
+  compare_algorithms(bt_graph, "bt (close contacts)"),
+  compare_algorithms(calls_graph, "calls"),
+  compare_algorithms(sms_graph, "sms"),
+  compare_algorithms(fb_graph, "fb"),
+)
+```
+
+Modularity reached by each method in each layer:
+
+```{r}
+communities_comparison |>
+  select(layer, method, modularity) |>
+  pivot_wider(names_from = layer, values_from = modularity)
+```
+
+Number of communities found:
+
+```{r}
+communities_comparison |>
+  select(layer, method, communities) |>
+  pivot_wider(names_from = layer, values_from = communities)
+```
+
+**Louvain** reaches the highest modularity in every layer. It is also relatively fast and handles weights, so we choose it for our analysis. The methods disagree on the **number of communities**: for Bluetooth it goes from 23 (Louvain, fast greedy) to 88 (label propagation). This reminds us that the communities are not a unique property of the network, but depend on the method used to find them.
+
+The values of $Q$ cannot be compared directly between layers. Calls and text messages reach $Q \approx 0.93$, but these networks are split into dozens of separate components (RQ1): every component is necessarily one or more communities, and no edge can cross between components, so a high modularity is guaranteed by the fragmentation itself. This also explains the large number of communities (more than 80) found in these two layers.
+
+## Communities of each layer
+
+From now on we will use the **Louvain** algorithm for community detection. 
+
+```{r}
+layer_graphs <- list(
+  "bt (close contacts)" = bt_graph,
+  "calls" = calls_graph,
+  "sms" = sms_graph,
+  "fb" = fb_graph
+)
+
+louvain_communities <- map(layer_graphs, function(g) {
+  cluster_louvain(make_undirected(g))
+})
+```
+
+For each layer we summarize the communities with:
+
+* the modularity of the division;
+* the number of communities, the size of the largest one and the median size;
+* the number of communities made of only two students (`pairs`).
+
+```{r}
+community_summary <- function(communities, name) {
+  community_sizes <- sizes(communities)
+  
+  tibble(
+    layer = name,
+    modularity = modularity(communities),
+    communities = length(communities),
+    largest = max(community_sizes),
+    median_size = median(community_sizes),
+    pairs = sum(community_sizes == 2)
+  )
+}
+
+imap_dfr(louvain_communities, community_summary)
+```
+
+We now want visualize these communities inside their networks. We make these visualization choices, in order to make the plots more readable:
+
+* **Color only the largest communities**. With up to 80 distinct communities, the colors would be undistinguishable, so we color the 8 largest communities for each layer, leaving the others in grey.
+* **Draw only the giant component**.
+* **Layout that groups the communities**. We use the Fruchterman-Reingold layout, in which edges attract the nodes they connect. We give the edges inside a community a weight of 100 and the edges between different communities a weight of 1, so that the students of the same community are drawn close to each other. The weights are used only for the drawing, not for the communities, which are those found by Louvain.
+
+```{r}
+plot_communities <- function(g, communities, title, edge_alpha, top = 8) {
+  g <- make_undirected(g)
+  
+  community_rank <- rank(-sizes(communities), ties.method = "first")
+  node_rank <- community_rank[membership(communities)]
+  
+  V(g)$community <- ifelse(node_rank <= top, paste("Community", node_rank), "Other")
+  V(g)$community <- factor(V(g)$community, levels = c(paste("Community", 1:top), "Other"))
+  
+  # TRUE for the edges between two different communities
+  E(g)$between <- igraph::crossing(communities, g)
+  
+  # Draw only giant component
+  g <- largest_component(g)
+  
+  # layout: edges inside a community attract their nodes much more
+  # than edges between communities
+  layout_weights <- ifelse(E(g)$between, 1, 100)
+  coords <- layout_with_fr(g, weights = layout_weights)
+  
+  community_colors <- c(hcl.colors(top, palette = "Dark 3"), "grey80")
+  names(community_colors) <- c(paste("Community", 1:top), "Other")
+  
+  g |> ggraph(layout = "manual", x = coords[, 1], y = coords[, 2]) +
+    geom_edge_link(alpha = edge_alpha, color = "grey50") +
+    geom_node_point(aes(color = community), size = 2) +
+    scale_color_manual(values = community_colors, drop = FALSE) +
+    labs(title = title, color = "") +
+    coord_fixed() +
+    theme_graph()
+}
+```
+
+```{r, fig.width=10, fig.height=8}
+# Bluetooth
+plot_communities(
+  bt_graph,
+  louvain_communities[["bt (close contacts)"]],
+  "Bluetooth (close contacts): the 8 largest communities",
+  edge_alpha = 0.02
+)
+
+# Calls
+plot_communities(
+  calls_graph,
+  louvain_communities[["calls"]],
+  "Phone calls: the 8 largest communities",
+  edge_alpha = 0.4
+)
+
+# Sms
+plot_communities(
+  sms_graph,
+  louvain_communities[["sms"]],
+  "Text messages: the 8 largest communities",
+  edge_alpha = 0.4
+)
+
+# Facebook
+plot_communities(
+  fb_graph,
+  louvain_communities[["fb"]],
+  "Facebook friendships: the 8 largest communities",
+  edge_alpha = 0.05
+)
+```
+
+In the **Bluetooth** network the communities are compact groups, but they are immersed in a dense web of edges between groups: students meet mostly inside their group, but also have many occasional close contacts with students of other groups. The **Facebook** communities are large and less compact, and the edges between them are numerous, in agreement with the lower modularity. In **calls and text messages** the colored communities are small and well separated, connected to each other by a few edges, and many students belong to the long chains and small groups drawn in grey.
+
+
+
+
+
+
+
 
 # References
 
