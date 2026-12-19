@@ -843,6 +843,8 @@ compare_with_models <- function(g, name, simulations = 10) {
     select(layer, network, everything())
 }
 
+set.seed(42)
+
 model_comparison <- bind_rows(
   compare_with_models(bt_graph, "bt (close contacts)"),
   compare_with_models(calls_graph, "calls"),
@@ -984,6 +986,8 @@ compare_algorithms <- function(g, name) {
   })
 }
 
+set.seed(42)
+
 communities_comparison <- bind_rows(
   compare_algorithms(bt_graph, "bt (close contacts)"),
   compare_algorithms(calls_graph, "calls"),
@@ -1023,6 +1027,8 @@ layer_graphs <- list(
   "sms" = sms_graph,
   "fb" = fb_graph
 )
+
+set.seed(42)
 
 louvain_communities <- map(layer_graphs, function(g) {
   cluster_louvain(make_undirected(g))
@@ -1271,6 +1277,123 @@ plot_community_graph(
 
 In **Bluetooth** and **Facebook** the network of communities is practically complete (density about 1): every community is connected to every other one. The connections, however, have very different strengths: a few pairs of communities share hundreds of pairs of students (in Bluetooth up to more than 400), and they are drawn close to each other, probably groups that share classrooms or courses, while most other connections are made of a few pairs. In **calls** and **text messages** the network of communities is sparse (density about 0.2): each community is connected to only a few others, through one or a few pairs of students, and some communities are not connected to any other. The groups of phone communication are almost separate worlds, linked by a few students who act as bridges. These differences matter for spreading processes (RQ4): on the physical network a disease can easily jump from one group to another, while on calls and text messages a piece of news has to pass through the few bridges between groups.
 
+
+## Communities comparison across the layers
+
+We want to investigate if the different layers divide the students into the same or similar groups. We compare the communities found with Louvain for each pair of layers, considering for each pair only the students present in both communities. We use two measures of similarity for clustering:
+
+* **Normalized Mutual Information (NMI)**: measures how much information the two divisions share, in other words it tells us how well knowing the community of a student in one layer tells us its community on the other layer. It ranges from 0 (independent divisions) to 1 (identical divisions).
+* **Adjusted Rand Index (RDI)**: considers all pairs of students and counts how often the two divisions agree, so when two students are both in the same or in distinct communities in both layers. The index is adjusted for chance: it is valued 0 when the agreement is the one expected for random divisions, and 1 for identical division.
+
+The NMI is not adjusted for chance, and it tends to be high when the divisions contain many small communities, as in calls and text messages. For this reason, next to the NMI we compute the value it takes when the communities of the second layer are randomly shuffled among the students (average of 100 shuffles): the real NMI is meaningful only if it is clearly larger than this random value.
+
+```{r}
+compare_communities <- function(layer1, layer2, shuffles = 100) {
+  mem1 <- membership(louvain_communities[[layer1]])
+  mem2 <- membership(louvain_communities[[layer2]])
+  
+  # keep only students present in both layers
+  common <- intersect(names(mem1), names(mem2))
+  mem1 <- mem1[common]
+  mem2 <- mem2[common]
+  
+  # NMI for randomly shuffled communities
+  nmi_shuffled <- replicate(shuffles, {
+    compare(mem1, sample(mem2), method = "nmi")
+  })
+  
+  tibble(
+    layer1 = layer1,
+    layer2 = layer2,
+    common_students = length(common),
+    nmi = compare(mem1, mem2, method = "nmi"),
+    nmi_shuffled = mean(nmi_shuffled),
+    ari = compare(mem1, mem2, method = "adjusted.rand")
+  )
+}
+
+# all pairs of layers, one pair per column
+layer_pairs <- combn(names(layer_graphs), 2)
+
+set.seed(42)
+
+partition_comparison <- map_dfr(1:ncol(layer_pairs), function(i) {
+  compare_communities(layer_pairs[1, i], layer_pairs[2, i])
+})
+partition_comparison
+```
+
+
+We take as an example the two layers of physical proximity and Facebook and we cross them to see where the found groups agree. Every cell counts the students who belong to a given Bluetooth community (row) and to a given Facebook community (column). We number communities from the largest and show only the 8 largest, grouping the others in `other`. The color follows the share of the Bluetooth community that falls in each Facebook community
+
+```{r}
+# for every student, the rank of its community (1 is the largest)
+student_community_rank <- function(communities) {
+  community_rank <- rank(-sizes(communities), ties.method = "first")
+  student_rank <- community_rank[membership(communities)]
+  names(student_rank) <- names(membership(communities))
+  student_rank
+}
+
+# compute the community cross table
+community_crosstab <- function(layer1, layer2, top = 8) {
+  rank1 <- student_community_rank(louvain_communities[[layer1]])
+  rank2 <- student_community_rank(louvain_communities[[layer2]])
+  common <- intersect(names(rank1), names(rank2))
+  
+  tibble(
+    community1 = rank1[common],
+    community2 = rank2[common]
+  ) |>
+    mutate(
+      community1 = ifelse(community1 <= top, as.character(community1), "other"),
+      community2 = ifelse(community2 <= top, as.character(community2), "other")
+    ) |>
+    count(community1, community2) |>
+    group_by(community1) |>
+    mutate(share = n / sum(n)) |>
+    ungroup()
+}
+```
+
+```{r, fig.width=6, fig.height=4.5}
+community_levels <- c(1:8, "other")
+
+community_crosstab("bt (close contacts)", "fb") |>
+  mutate(
+    community1 = factor(community1, levels = community_levels),
+    community2 = factor(community2, levels = community_levels)
+  ) |>
+  ggplot(aes(x = community2, y = community1, fill = share)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = n), size = 3) +
+  scale_fill_gradient(low = "white", high = "firebrick", limits = c(0, 1)) +
+  scale_y_discrete(limits = rev) +
+  labs(
+    x = "Facebook community",
+    y = "Bluetooth community",
+    fill = "Share of the\nBluetooth community",
+    title = "Students in Bluetooth and Facebook communities"
+  ) +
+  theme_minimal() +
+  theme(panel.grid = element_blank())
+```
+
+All the values of the **adjusted Rand index** are positive, so the communities of any two layers agree more than random divisions would. But they are low (between 0.08 and 0.31): the layers divide the students in **related but different** groups. The NMI confirms it once compared with the shuffled communities: it is always clearly above the random value, but the random value itself is high for calls and text messages (about 0.2-0.5), because of their many small communities. Looking only at the raw NMI (0.4-0.8) we would overestimate the agreement.
+
+The most similar pair is **calls** and **text messages** (ARI about 0.31): the small circles of friends who call each other are also those who text each other. **Physical proximity and Facebook** share the same structure only in part. The crosstab shows that some Bluetooth communities fall almost entirely in a single Facebook community, and that the same Facebook community can contain two or more Bluetooth communities: online groups are larger and merge several groups of people who meet in person. Other Bluetooth communities, instead, are split among many Facebook communities.
+
+
+## Conclusions on RQ2
+
+* **The students are organized in groups in every layer**, with a modularity well above zero. The groups are clearest when we take into account the intensity of the contacts: in the Bluetooth network most close contacts cross the groups, but most of the time spent together happens inside them.
+* **The groups have a different nature in each layer.** Physical proximity divides the students into about 24 groups of a few dozen people; Facebook into about 13 larger and less separated groups; calls and text messages into many small circles of close friends.
+* **The relations between the groups are different too.** In Bluetooth and Facebook every group is connected to every other one, while in calls and text messages the groups are almost separated, linked by a few bridges.
+* **The layers do not identify the same groups.** Their communities are related, more than expected by chance, but far from identical. Which group a student belongs to depends on the kind of relation we look at.
+
+
+<!-- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
+# RQ3 - Overlap between layers
 
 
 

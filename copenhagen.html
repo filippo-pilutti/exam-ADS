@@ -12,7 +12,7 @@
 
 <meta name="author" content="Filippo Pilutti" />
 
-<meta name="date" content="2026-12-18" />
+<meta name="date" content="2026-12-19" />
 
 <title>Copenhagen Networks Study</title>
 
@@ -145,7 +145,7 @@ pointer-events: auto;
 <header>
 <h1 class="title toc-ignore">Copenhagen Networks Study</h1>
 <h3 class="author">Filippo Pilutti</h3>
-<h3 class="date">2026-12-18</h3>
+<h3 class="date">2026-12-19</h3>
 </header>
 
 <hr>
@@ -219,7 +219,12 @@ Communities</a>
 <li><a href="#edges-between-communities" id="toc-edges-between-communities">Edges between communities</a></li>
 </ul></li>
 <li><a href="#network-of-communities" id="toc-network-of-communities">Network of communities</a></li>
+<li><a href="#communities-comparison-across-the-layers" id="toc-communities-comparison-across-the-layers">Communities comparison
+across the layers</a></li>
+<li><a href="#conclusions-on-rq2" id="toc-conclusions-on-rq2">Conclusions on RQ2</a></li>
 </ul></li>
+<li><a href="#rq3---overlap-between-layers" id="toc-rq3---overlap-between-layers">RQ3 - Overlap between
+layers</a></li>
 <li><a href="#references" id="toc-references">References</a></li>
 </ul>
 </div>
@@ -1373,14 +1378,16 @@ for each model and average their properties.</p>
 <span id="cb79-36"><a href="#cb79-36" tabindex="-1"></a>    <span class="fu">select</span>(layer, network, <span class="fu">everything</span>())</span>
 <span id="cb79-37"><a href="#cb79-37" tabindex="-1"></a>}</span>
 <span id="cb79-38"><a href="#cb79-38" tabindex="-1"></a></span>
-<span id="cb79-39"><a href="#cb79-39" tabindex="-1"></a>model_comparison <span class="ot">&lt;-</span> <span class="fu">bind_rows</span>(</span>
-<span id="cb79-40"><a href="#cb79-40" tabindex="-1"></a>  <span class="fu">compare_with_models</span>(bt_graph, <span class="st">&quot;bt (close contacts)&quot;</span>),</span>
-<span id="cb79-41"><a href="#cb79-41" tabindex="-1"></a>  <span class="fu">compare_with_models</span>(calls_graph, <span class="st">&quot;calls&quot;</span>),</span>
-<span id="cb79-42"><a href="#cb79-42" tabindex="-1"></a>  <span class="fu">compare_with_models</span>(sms_graph, <span class="st">&quot;sms&quot;</span>),</span>
-<span id="cb79-43"><a href="#cb79-43" tabindex="-1"></a>  <span class="fu">compare_with_models</span>(fb_graph, <span class="st">&quot;fb&quot;</span>),</span>
-<span id="cb79-44"><a href="#cb79-44" tabindex="-1"></a>)</span>
-<span id="cb79-45"><a href="#cb79-45" tabindex="-1"></a></span>
-<span id="cb79-46"><a href="#cb79-46" tabindex="-1"></a>model_comparison</span></code></pre></div>
+<span id="cb79-39"><a href="#cb79-39" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb79-40"><a href="#cb79-40" tabindex="-1"></a></span>
+<span id="cb79-41"><a href="#cb79-41" tabindex="-1"></a>model_comparison <span class="ot">&lt;-</span> <span class="fu">bind_rows</span>(</span>
+<span id="cb79-42"><a href="#cb79-42" tabindex="-1"></a>  <span class="fu">compare_with_models</span>(bt_graph, <span class="st">&quot;bt (close contacts)&quot;</span>),</span>
+<span id="cb79-43"><a href="#cb79-43" tabindex="-1"></a>  <span class="fu">compare_with_models</span>(calls_graph, <span class="st">&quot;calls&quot;</span>),</span>
+<span id="cb79-44"><a href="#cb79-44" tabindex="-1"></a>  <span class="fu">compare_with_models</span>(sms_graph, <span class="st">&quot;sms&quot;</span>),</span>
+<span id="cb79-45"><a href="#cb79-45" tabindex="-1"></a>  <span class="fu">compare_with_models</span>(fb_graph, <span class="st">&quot;fb&quot;</span>),</span>
+<span id="cb79-46"><a href="#cb79-46" tabindex="-1"></a>)</span>
+<span id="cb79-47"><a href="#cb79-47" tabindex="-1"></a></span>
+<span id="cb79-48"><a href="#cb79-48" tabindex="-1"></a>model_comparison</span></code></pre></div>
 <pre><code>## # A tibble: 12 × 8
 ##    layer         network edges giant_share mean_distance transitivity max_degree
 ##    &lt;chr&gt;         &lt;chr&gt;   &lt;dbl&gt;       &lt;dbl&gt;         &lt;dbl&gt;        &lt;dbl&gt;      &lt;dbl&gt;
@@ -1577,12 +1584,14 @@ layer has no weights.</li>
 <span id="cb82-37"><a href="#cb82-37" tabindex="-1"></a>  })</span>
 <span id="cb82-38"><a href="#cb82-38" tabindex="-1"></a>}</span>
 <span id="cb82-39"><a href="#cb82-39" tabindex="-1"></a></span>
-<span id="cb82-40"><a href="#cb82-40" tabindex="-1"></a>communities_comparison <span class="ot">&lt;-</span> <span class="fu">bind_rows</span>(</span>
-<span id="cb82-41"><a href="#cb82-41" tabindex="-1"></a>  <span class="fu">compare_algorithms</span>(bt_graph, <span class="st">&quot;bt (close contacts)&quot;</span>),</span>
-<span id="cb82-42"><a href="#cb82-42" tabindex="-1"></a>  <span class="fu">compare_algorithms</span>(calls_graph, <span class="st">&quot;calls&quot;</span>),</span>
-<span id="cb82-43"><a href="#cb82-43" tabindex="-1"></a>  <span class="fu">compare_algorithms</span>(sms_graph, <span class="st">&quot;sms&quot;</span>),</span>
-<span id="cb82-44"><a href="#cb82-44" tabindex="-1"></a>  <span class="fu">compare_algorithms</span>(fb_graph, <span class="st">&quot;fb&quot;</span>),</span>
-<span id="cb82-45"><a href="#cb82-45" tabindex="-1"></a>)</span></code></pre></div>
+<span id="cb82-40"><a href="#cb82-40" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb82-41"><a href="#cb82-41" tabindex="-1"></a></span>
+<span id="cb82-42"><a href="#cb82-42" tabindex="-1"></a>communities_comparison <span class="ot">&lt;-</span> <span class="fu">bind_rows</span>(</span>
+<span id="cb82-43"><a href="#cb82-43" tabindex="-1"></a>  <span class="fu">compare_algorithms</span>(bt_graph, <span class="st">&quot;bt (close contacts)&quot;</span>),</span>
+<span id="cb82-44"><a href="#cb82-44" tabindex="-1"></a>  <span class="fu">compare_algorithms</span>(calls_graph, <span class="st">&quot;calls&quot;</span>),</span>
+<span id="cb82-45"><a href="#cb82-45" tabindex="-1"></a>  <span class="fu">compare_algorithms</span>(sms_graph, <span class="st">&quot;sms&quot;</span>),</span>
+<span id="cb82-46"><a href="#cb82-46" tabindex="-1"></a>  <span class="fu">compare_algorithms</span>(fb_graph, <span class="st">&quot;fb&quot;</span>),</span>
+<span id="cb82-47"><a href="#cb82-47" tabindex="-1"></a>)</span></code></pre></div>
 <p>Modularity reached by each method in each layer:</p>
 <div class="sourceCode" id="cb83"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb83-1"><a href="#cb83-1" tabindex="-1"></a>communities_comparison <span class="sc">|&gt;</span></span>
 <span id="cb83-2"><a href="#cb83-2" tabindex="-1"></a>  <span class="fu">select</span>(layer, method, modularity) <span class="sc">|&gt;</span></span>
@@ -1635,9 +1644,11 @@ community detection.</p>
 <span id="cb87-5"><a href="#cb87-5" tabindex="-1"></a>  <span class="st">&quot;fb&quot;</span> <span class="ot">=</span> fb_graph</span>
 <span id="cb87-6"><a href="#cb87-6" tabindex="-1"></a>)</span>
 <span id="cb87-7"><a href="#cb87-7" tabindex="-1"></a></span>
-<span id="cb87-8"><a href="#cb87-8" tabindex="-1"></a>louvain_communities <span class="ot">&lt;-</span> <span class="fu">map</span>(layer_graphs, <span class="cf">function</span>(g) {</span>
-<span id="cb87-9"><a href="#cb87-9" tabindex="-1"></a>  <span class="fu">cluster_louvain</span>(<span class="fu">make_undirected</span>(g))</span>
-<span id="cb87-10"><a href="#cb87-10" tabindex="-1"></a>})</span></code></pre></div>
+<span id="cb87-8"><a href="#cb87-8" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb87-9"><a href="#cb87-9" tabindex="-1"></a></span>
+<span id="cb87-10"><a href="#cb87-10" tabindex="-1"></a>louvain_communities <span class="ot">&lt;-</span> <span class="fu">map</span>(layer_graphs, <span class="cf">function</span>(g) {</span>
+<span id="cb87-11"><a href="#cb87-11" tabindex="-1"></a>  <span class="fu">cluster_louvain</span>(<span class="fu">make_undirected</span>(g))</span>
+<span id="cb87-12"><a href="#cb87-12" tabindex="-1"></a>})</span></code></pre></div>
 <p>For each layer we summarize the communities with:</p>
 <ul>
 <li>the modularity of the division;</li>
@@ -1941,6 +1952,174 @@ on the physical network a disease can easily jump from one group to
 another, while on calls and text messages a piece of news has to pass
 through the few bridges between groups.</p>
 </div>
+<div id="communities-comparison-across-the-layers" class="section level2">
+<h2>Communities comparison across the layers</h2>
+<p>We want to investigate if the different layers divide the students
+into the same or similar groups. We compare the communities found with
+Louvain for each pair of layers, considering for each pair only the
+students present in both communities. We use two measures of similarity
+for clustering:</p>
+<ul>
+<li><strong>Normalized Mutual Information (NMI)</strong>: measures how
+much information the two divisions share, in other words it tells us how
+well knowing the community of a student in one layer tells us its
+community on the other layer. It ranges from 0 (independent divisions)
+to 1 (identical divisions).</li>
+<li><strong>Adjusted Rand Index (RDI)</strong>: considers all pairs of
+students and counts how often the two divisions agree, so when two
+students are both in the same or in distinct communities in both layers.
+The index is adjusted for chance: it is valued 0 when the agreement is
+the one expected for random divisions, and 1 for identical
+division.</li>
+</ul>
+<p>The NMI is not adjusted for chance, and it tends to be high when the
+divisions contain many small communities, as in calls and text messages.
+For this reason, next to the NMI we compute the value it takes when the
+communities of the second layer are randomly shuffled among the students
+(average of 100 shuffles): the real NMI is meaningful only if it is
+clearly larger than this random value.</p>
+<div class="sourceCode" id="cb105"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb105-1"><a href="#cb105-1" tabindex="-1"></a>compare_communities <span class="ot">&lt;-</span> <span class="cf">function</span>(layer1, layer2, <span class="at">shuffles =</span> <span class="dv">100</span>) {</span>
+<span id="cb105-2"><a href="#cb105-2" tabindex="-1"></a>  mem1 <span class="ot">&lt;-</span> <span class="fu">membership</span>(louvain_communities[[layer1]])</span>
+<span id="cb105-3"><a href="#cb105-3" tabindex="-1"></a>  mem2 <span class="ot">&lt;-</span> <span class="fu">membership</span>(louvain_communities[[layer2]])</span>
+<span id="cb105-4"><a href="#cb105-4" tabindex="-1"></a>  </span>
+<span id="cb105-5"><a href="#cb105-5" tabindex="-1"></a>  <span class="co"># keep only students present in both layers</span></span>
+<span id="cb105-6"><a href="#cb105-6" tabindex="-1"></a>  common <span class="ot">&lt;-</span> <span class="fu">intersect</span>(<span class="fu">names</span>(mem1), <span class="fu">names</span>(mem2))</span>
+<span id="cb105-7"><a href="#cb105-7" tabindex="-1"></a>  mem1 <span class="ot">&lt;-</span> mem1[common]</span>
+<span id="cb105-8"><a href="#cb105-8" tabindex="-1"></a>  mem2 <span class="ot">&lt;-</span> mem2[common]</span>
+<span id="cb105-9"><a href="#cb105-9" tabindex="-1"></a>  </span>
+<span id="cb105-10"><a href="#cb105-10" tabindex="-1"></a>  <span class="co"># NMI for randomly shuffled communities</span></span>
+<span id="cb105-11"><a href="#cb105-11" tabindex="-1"></a>  nmi_shuffled <span class="ot">&lt;-</span> <span class="fu">replicate</span>(shuffles, {</span>
+<span id="cb105-12"><a href="#cb105-12" tabindex="-1"></a>    <span class="fu">compare</span>(mem1, <span class="fu">sample</span>(mem2), <span class="at">method =</span> <span class="st">&quot;nmi&quot;</span>)</span>
+<span id="cb105-13"><a href="#cb105-13" tabindex="-1"></a>  })</span>
+<span id="cb105-14"><a href="#cb105-14" tabindex="-1"></a>  </span>
+<span id="cb105-15"><a href="#cb105-15" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
+<span id="cb105-16"><a href="#cb105-16" tabindex="-1"></a>    <span class="at">layer1 =</span> layer1,</span>
+<span id="cb105-17"><a href="#cb105-17" tabindex="-1"></a>    <span class="at">layer2 =</span> layer2,</span>
+<span id="cb105-18"><a href="#cb105-18" tabindex="-1"></a>    <span class="at">common_students =</span> <span class="fu">length</span>(common),</span>
+<span id="cb105-19"><a href="#cb105-19" tabindex="-1"></a>    <span class="at">nmi =</span> <span class="fu">compare</span>(mem1, mem2, <span class="at">method =</span> <span class="st">&quot;nmi&quot;</span>),</span>
+<span id="cb105-20"><a href="#cb105-20" tabindex="-1"></a>    <span class="at">nmi_shuffled =</span> <span class="fu">mean</span>(nmi_shuffled),</span>
+<span id="cb105-21"><a href="#cb105-21" tabindex="-1"></a>    <span class="at">ari =</span> <span class="fu">compare</span>(mem1, mem2, <span class="at">method =</span> <span class="st">&quot;adjusted.rand&quot;</span>)</span>
+<span id="cb105-22"><a href="#cb105-22" tabindex="-1"></a>  )</span>
+<span id="cb105-23"><a href="#cb105-23" tabindex="-1"></a>}</span>
+<span id="cb105-24"><a href="#cb105-24" tabindex="-1"></a></span>
+<span id="cb105-25"><a href="#cb105-25" tabindex="-1"></a><span class="co"># all pairs of layers, one pair per column</span></span>
+<span id="cb105-26"><a href="#cb105-26" tabindex="-1"></a>layer_pairs <span class="ot">&lt;-</span> <span class="fu">combn</span>(<span class="fu">names</span>(layer_graphs), <span class="dv">2</span>)</span>
+<span id="cb105-27"><a href="#cb105-27" tabindex="-1"></a></span>
+<span id="cb105-28"><a href="#cb105-28" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb105-29"><a href="#cb105-29" tabindex="-1"></a></span>
+<span id="cb105-30"><a href="#cb105-30" tabindex="-1"></a>partition_comparison <span class="ot">&lt;-</span> <span class="fu">map_dfr</span>(<span class="dv">1</span><span class="sc">:</span><span class="fu">ncol</span>(layer_pairs), <span class="cf">function</span>(i) {</span>
+<span id="cb105-31"><a href="#cb105-31" tabindex="-1"></a>  <span class="fu">compare_communities</span>(layer_pairs[<span class="dv">1</span>, i], layer_pairs[<span class="dv">2</span>, i])</span>
+<span id="cb105-32"><a href="#cb105-32" tabindex="-1"></a>})</span>
+<span id="cb105-33"><a href="#cb105-33" tabindex="-1"></a>partition_comparison</span></code></pre></div>
+<pre><code>## # A tibble: 6 × 6
+##   layer1              layer2 common_students   nmi nmi_shuffled    ari
+##   &lt;chr&gt;               &lt;chr&gt;            &lt;int&gt; &lt;dbl&gt;        &lt;dbl&gt;  &lt;dbl&gt;
+## 1 bt (close contacts) calls              487 0.552       0.309  0.141 
+## 2 bt (close contacts) sms                521 0.538       0.294  0.138 
+## 3 bt (close contacts) fb                 640 0.339       0.0755 0.135 
+## 4 calls               sms                496 0.787       0.460  0.331 
+## 5 calls               fb                 505 0.422       0.227  0.0887
+## 6 sms                 fb                 538 0.415       0.215  0.0847</code></pre>
+<p>We take as an example the two layers of physical proximity and
+Facebook and we cross them to see where the found groups agree. Every
+cell counts the students who belong to a given Bluetooth community (row)
+and to a given Facebook community (column). We number communities from
+the largest and show only the 8 largest, grouping the others in
+<code>other</code>. The color follows the share of the Bluetooth
+community that falls in each Facebook community</p>
+<div class="sourceCode" id="cb107"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb107-1"><a href="#cb107-1" tabindex="-1"></a><span class="co"># for every student, the rank of its community (1 is the largest)</span></span>
+<span id="cb107-2"><a href="#cb107-2" tabindex="-1"></a>student_community_rank <span class="ot">&lt;-</span> <span class="cf">function</span>(communities) {</span>
+<span id="cb107-3"><a href="#cb107-3" tabindex="-1"></a>  community_rank <span class="ot">&lt;-</span> <span class="fu">rank</span>(<span class="sc">-</span><span class="fu">sizes</span>(communities), <span class="at">ties.method =</span> <span class="st">&quot;first&quot;</span>)</span>
+<span id="cb107-4"><a href="#cb107-4" tabindex="-1"></a>  student_rank <span class="ot">&lt;-</span> community_rank[<span class="fu">membership</span>(communities)]</span>
+<span id="cb107-5"><a href="#cb107-5" tabindex="-1"></a>  <span class="fu">names</span>(student_rank) <span class="ot">&lt;-</span> <span class="fu">names</span>(<span class="fu">membership</span>(communities))</span>
+<span id="cb107-6"><a href="#cb107-6" tabindex="-1"></a>  student_rank</span>
+<span id="cb107-7"><a href="#cb107-7" tabindex="-1"></a>}</span>
+<span id="cb107-8"><a href="#cb107-8" tabindex="-1"></a></span>
+<span id="cb107-9"><a href="#cb107-9" tabindex="-1"></a><span class="co"># compute the community cross table</span></span>
+<span id="cb107-10"><a href="#cb107-10" tabindex="-1"></a>community_crosstab <span class="ot">&lt;-</span> <span class="cf">function</span>(layer1, layer2, <span class="at">top =</span> <span class="dv">8</span>) {</span>
+<span id="cb107-11"><a href="#cb107-11" tabindex="-1"></a>  rank1 <span class="ot">&lt;-</span> <span class="fu">student_community_rank</span>(louvain_communities[[layer1]])</span>
+<span id="cb107-12"><a href="#cb107-12" tabindex="-1"></a>  rank2 <span class="ot">&lt;-</span> <span class="fu">student_community_rank</span>(louvain_communities[[layer2]])</span>
+<span id="cb107-13"><a href="#cb107-13" tabindex="-1"></a>  common <span class="ot">&lt;-</span> <span class="fu">intersect</span>(<span class="fu">names</span>(rank1), <span class="fu">names</span>(rank2))</span>
+<span id="cb107-14"><a href="#cb107-14" tabindex="-1"></a>  </span>
+<span id="cb107-15"><a href="#cb107-15" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
+<span id="cb107-16"><a href="#cb107-16" tabindex="-1"></a>    <span class="at">community1 =</span> rank1[common],</span>
+<span id="cb107-17"><a href="#cb107-17" tabindex="-1"></a>    <span class="at">community2 =</span> rank2[common]</span>
+<span id="cb107-18"><a href="#cb107-18" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb107-19"><a href="#cb107-19" tabindex="-1"></a>    <span class="fu">mutate</span>(</span>
+<span id="cb107-20"><a href="#cb107-20" tabindex="-1"></a>      <span class="at">community1 =</span> <span class="fu">ifelse</span>(community1 <span class="sc">&lt;=</span> top, <span class="fu">as.character</span>(community1), <span class="st">&quot;other&quot;</span>),</span>
+<span id="cb107-21"><a href="#cb107-21" tabindex="-1"></a>      <span class="at">community2 =</span> <span class="fu">ifelse</span>(community2 <span class="sc">&lt;=</span> top, <span class="fu">as.character</span>(community2), <span class="st">&quot;other&quot;</span>)</span>
+<span id="cb107-22"><a href="#cb107-22" tabindex="-1"></a>    ) <span class="sc">|&gt;</span></span>
+<span id="cb107-23"><a href="#cb107-23" tabindex="-1"></a>    <span class="fu">count</span>(community1, community2) <span class="sc">|&gt;</span></span>
+<span id="cb107-24"><a href="#cb107-24" tabindex="-1"></a>    <span class="fu">group_by</span>(community1) <span class="sc">|&gt;</span></span>
+<span id="cb107-25"><a href="#cb107-25" tabindex="-1"></a>    <span class="fu">mutate</span>(<span class="at">share =</span> n <span class="sc">/</span> <span class="fu">sum</span>(n)) <span class="sc">|&gt;</span></span>
+<span id="cb107-26"><a href="#cb107-26" tabindex="-1"></a>    <span class="fu">ungroup</span>()</span>
+<span id="cb107-27"><a href="#cb107-27" tabindex="-1"></a>}</span></code></pre></div>
+<div class="sourceCode" id="cb108"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb108-1"><a href="#cb108-1" tabindex="-1"></a>community_levels <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">8</span>, <span class="st">&quot;other&quot;</span>)</span>
+<span id="cb108-2"><a href="#cb108-2" tabindex="-1"></a></span>
+<span id="cb108-3"><a href="#cb108-3" tabindex="-1"></a><span class="fu">community_crosstab</span>(<span class="st">&quot;bt (close contacts)&quot;</span>, <span class="st">&quot;fb&quot;</span>) <span class="sc">|&gt;</span></span>
+<span id="cb108-4"><a href="#cb108-4" tabindex="-1"></a>  <span class="fu">mutate</span>(</span>
+<span id="cb108-5"><a href="#cb108-5" tabindex="-1"></a>    <span class="at">community1 =</span> <span class="fu">factor</span>(community1, <span class="at">levels =</span> community_levels),</span>
+<span id="cb108-6"><a href="#cb108-6" tabindex="-1"></a>    <span class="at">community2 =</span> <span class="fu">factor</span>(community2, <span class="at">levels =</span> community_levels)</span>
+<span id="cb108-7"><a href="#cb108-7" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb108-8"><a href="#cb108-8" tabindex="-1"></a>  <span class="fu">ggplot</span>(<span class="fu">aes</span>(<span class="at">x =</span> community2, <span class="at">y =</span> community1, <span class="at">fill =</span> share)) <span class="sc">+</span></span>
+<span id="cb108-9"><a href="#cb108-9" tabindex="-1"></a>  <span class="fu">geom_tile</span>(<span class="at">color =</span> <span class="st">&quot;white&quot;</span>) <span class="sc">+</span></span>
+<span id="cb108-10"><a href="#cb108-10" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="fu">aes</span>(<span class="at">label =</span> n), <span class="at">size =</span> <span class="dv">3</span>) <span class="sc">+</span></span>
+<span id="cb108-11"><a href="#cb108-11" tabindex="-1"></a>  <span class="fu">scale_fill_gradient</span>(<span class="at">low =</span> <span class="st">&quot;white&quot;</span>, <span class="at">high =</span> <span class="st">&quot;firebrick&quot;</span>, <span class="at">limits =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">1</span>)) <span class="sc">+</span></span>
+<span id="cb108-12"><a href="#cb108-12" tabindex="-1"></a>  <span class="fu">scale_y_discrete</span>(<span class="at">limits =</span> rev) <span class="sc">+</span></span>
+<span id="cb108-13"><a href="#cb108-13" tabindex="-1"></a>  <span class="fu">labs</span>(</span>
+<span id="cb108-14"><a href="#cb108-14" tabindex="-1"></a>    <span class="at">x =</span> <span class="st">&quot;Facebook community&quot;</span>,</span>
+<span id="cb108-15"><a href="#cb108-15" tabindex="-1"></a>    <span class="at">y =</span> <span class="st">&quot;Bluetooth community&quot;</span>,</span>
+<span id="cb108-16"><a href="#cb108-16" tabindex="-1"></a>    <span class="at">fill =</span> <span class="st">&quot;Share of the</span><span class="sc">\n</span><span class="st">Bluetooth community&quot;</span>,</span>
+<span id="cb108-17"><a href="#cb108-17" tabindex="-1"></a>    <span class="at">title =</span> <span class="st">&quot;Students in Bluetooth and Facebook communities&quot;</span></span>
+<span id="cb108-18"><a href="#cb108-18" tabindex="-1"></a>  ) <span class="sc">+</span></span>
+<span id="cb108-19"><a href="#cb108-19" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span></span>
+<span id="cb108-20"><a href="#cb108-20" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">panel.grid =</span> <span class="fu">element_blank</span>())</span></code></pre></div>
+<p><img role="img" aria-label src="data:image/png;base64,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" alt style="display: block; margin: auto;" /></p>
+<p>All the values of the <strong>adjusted Rand index</strong> are
+positive, so the communities of any two layers agree more than random
+divisions would. But they are low (between 0.08 and 0.31): the layers
+divide the students in <strong>related but different</strong> groups.
+The NMI confirms it once compared with the shuffled communities: it is
+always clearly above the random value, but the random value itself is
+high for calls and text messages (about 0.2-0.5), because of their many
+small communities. Looking only at the raw NMI (0.4-0.8) we would
+overestimate the agreement.</p>
+<p>The most similar pair is <strong>calls</strong> and <strong>text
+messages</strong> (ARI about 0.31): the small circles of friends who
+call each other are also those who text each other. <strong>Physical
+proximity and Facebook</strong> share the same structure only in part.
+The crosstab shows that some Bluetooth communities fall almost entirely
+in a single Facebook community, and that the same Facebook community can
+contain two or more Bluetooth communities: online groups are larger and
+merge several groups of people who meet in person. Other Bluetooth
+communities, instead, are split among many Facebook communities.</p>
+</div>
+<div id="conclusions-on-rq2" class="section level2">
+<h2>Conclusions on RQ2</h2>
+<ul>
+<li><strong>The students are organized in groups in every
+layer</strong>, with a modularity well above zero. The groups are
+clearest when we take into account the intensity of the contacts: in the
+Bluetooth network most close contacts cross the groups, but most of the
+time spent together happens inside them.</li>
+<li><strong>The groups have a different nature in each layer.</strong>
+Physical proximity divides the students into about 24 groups of a few
+dozen people; Facebook into about 13 larger and less separated groups;
+calls and text messages into many small circles of close friends.</li>
+<li><strong>The relations between the groups are different too.</strong>
+In Bluetooth and Facebook every group is connected to every other one,
+while in calls and text messages the groups are almost separated, linked
+by a few bridges.</li>
+<li><strong>The layers do not identify the same groups.</strong> Their
+communities are related, more than expected by chance, but far from
+identical. Which group a student belongs to depends on the kind of
+relation we look at.</li>
+</ul>
+<!-- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
+</div>
+</div>
+<div id="rq3---overlap-between-layers" class="section level1">
+<h1>RQ3 - Overlap between layers</h1>
 </div>
 <div id="references" class="section level1">
 <h1>References</h1>
