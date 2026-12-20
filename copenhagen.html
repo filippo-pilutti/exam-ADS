@@ -12,7 +12,7 @@
 
 <meta name="author" content="Filippo Pilutti" />
 
-<meta name="date" content="2026-12-19" />
+<meta name="date" content="2026-12-20" />
 
 <title>Copenhagen Networks Study</title>
 
@@ -145,7 +145,7 @@ pointer-events: auto;
 <header>
 <h1 class="title toc-ignore">Copenhagen Networks Study</h1>
 <h3 class="author">Filippo Pilutti</h3>
-<h3 class="date">2026-12-19</h3>
+<h3 class="date">2026-12-20</h3>
 </header>
 
 <hr>
@@ -223,8 +223,10 @@ Communities</a>
 across the layers</a></li>
 <li><a href="#conclusions-on-rq2" id="toc-conclusions-on-rq2">Conclusions on RQ2</a></li>
 </ul></li>
-<li><a href="#rq3---overlap-between-layers" id="toc-rq3---overlap-between-layers">RQ3 - Overlap between
-layers</a></li>
+<li><a href="#rq3---overlap-between-layers" id="toc-rq3---overlap-between-layers">RQ3 - Overlap between layers</a>
+<ul>
+<li><a href="#edge-overlap" id="toc-edge-overlap">Edge overlap</a></li>
+</ul></li>
 <li><a href="#references" id="toc-references">References</a></li>
 </ul>
 </div>
@@ -2120,6 +2122,158 @@ relation we look at.</li>
 </div>
 <div id="rq3---overlap-between-layers" class="section level1">
 <h1>RQ3 - Overlap between layers</h1>
+<blockquote>
+<p>Do the layers describe the same relationships and find the same
+important people?</p>
+</blockquote>
+<p>The four layers are defined on (almost) the same students. With the
+previous analysis we saw that they divide the students into related but
+different groups. We now want to compare the layers at a finer level, in
+four steps:</p>
+<ol style="list-style-type: decimal">
+<li><strong>edge overlap</strong>;</li>
+<li><strong>neighborhood overlap</strong>;</li>
+<li><strong>centrality rankings</strong>;</li>
+<li><strong>a model of physical contacts</strong>, that means whether
+online and phone ties predict the intensity of physical contacts.</li>
+</ol>
+<div id="edge-overlap" class="section level2">
+<h2>Edge overlap</h2>
+<p>We count the <strong>shared edges</strong> for each pair of layers,
+which represent the pairs of students that are connected in both layers.
+To overcome the different volume of edges between layers, we consider
+the overlap in two ways:</p>
+<ul>
+<li>the <strong>share</strong> of the edges of the first layer that are
+also present on the second layer. This measure is not symmetric, it will
+depend on which layer we consider as first;</li>
+<li>the <strong>Jaccard similarity</strong> of the two sets of edges,
+which is the number of shared edges divided by the union of the two
+sets: <span class="math inline">\(J(A,B) = \frac{|A \cap B|}{|A \cup
+B|}\)</span>. It is a symmetric measure and it goes from 0 (no shared
+edges) to 1 (identical sets of edges).</li>
+</ul>
+<p>We also consider the <strong>expected share</strong> which we would
+observe if the edges of the second layer were placed at random among the
+common students. The ratio between the share and the expected one will
+tell us how many times the overlap is larger than chance.</p>
+<p>First we represent every layer as a table od undirected edges.</p>
+<div class="sourceCode" id="cb109"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb109-1"><a href="#cb109-1" tabindex="-1"></a>edge_table <span class="ot">&lt;-</span> <span class="cf">function</span>(g) {</span>
+<span id="cb109-2"><a href="#cb109-2" tabindex="-1"></a>  g <span class="ot">&lt;-</span> <span class="fu">make_undirected</span>(g)</span>
+<span id="cb109-3"><a href="#cb109-3" tabindex="-1"></a>  ids <span class="ot">&lt;-</span> <span class="fu">matrix</span>(<span class="fu">as.numeric</span>(<span class="fu">ends</span>(g, <span class="fu">E</span>(g))), <span class="at">ncol =</span> <span class="dv">2</span>)</span>
+<span id="cb109-4"><a href="#cb109-4" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
+<span id="cb109-5"><a href="#cb109-5" tabindex="-1"></a>    <span class="at">a =</span> <span class="fu">pmin</span>(ids[, <span class="dv">1</span>], ids[, <span class="dv">2</span>]),</span>
+<span id="cb109-6"><a href="#cb109-6" tabindex="-1"></a>    <span class="at">b =</span> <span class="fu">pmax</span>(ids[, <span class="dv">1</span>], ids[, <span class="dv">2</span>])</span>
+<span id="cb109-7"><a href="#cb109-7" tabindex="-1"></a>  )</span>
+<span id="cb109-8"><a href="#cb109-8" tabindex="-1"></a>}</span>
+<span id="cb109-9"><a href="#cb109-9" tabindex="-1"></a></span>
+<span id="cb109-10"><a href="#cb109-10" tabindex="-1"></a>layer_edges <span class="ot">&lt;-</span> <span class="fu">map</span>(layer_graphs, edge_table)</span></code></pre></div>
+<p>We then compare the edges of two layers.</p>
+<div class="sourceCode" id="cb110"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb110-1"><a href="#cb110-1" tabindex="-1"></a>edge_overlap <span class="ot">&lt;-</span> <span class="cf">function</span>(layer1, layer2) {</span>
+<span id="cb110-2"><a href="#cb110-2" tabindex="-1"></a>  <span class="co"># keep only students present in both layers</span></span>
+<span id="cb110-3"><a href="#cb110-3" tabindex="-1"></a>  common <span class="ot">&lt;-</span> <span class="fu">intersect</span>(</span>
+<span id="cb110-4"><a href="#cb110-4" tabindex="-1"></a>    <span class="fu">as.numeric</span>(<span class="fu">V</span>(layer_graphs[[layer1]])<span class="sc">$</span>name),</span>
+<span id="cb110-5"><a href="#cb110-5" tabindex="-1"></a>    <span class="fu">as.numeric</span>(<span class="fu">V</span>(layer_graphs[[layer2]])<span class="sc">$</span>name)</span>
+<span id="cb110-6"><a href="#cb110-6" tabindex="-1"></a>  )</span>
+<span id="cb110-7"><a href="#cb110-7" tabindex="-1"></a>  </span>
+<span id="cb110-8"><a href="#cb110-8" tabindex="-1"></a>  <span class="co"># edges between common students only</span></span>
+<span id="cb110-9"><a href="#cb110-9" tabindex="-1"></a>  edges1 <span class="ot">&lt;-</span> layer_edges[[layer1]] <span class="sc">|&gt;</span> <span class="fu">filter</span>(a <span class="sc">%in%</span> common, b <span class="sc">%in%</span> common)</span>
+<span id="cb110-10"><a href="#cb110-10" tabindex="-1"></a>  edges2 <span class="ot">&lt;-</span> layer_edges[[layer2]] <span class="sc">|&gt;</span> <span class="fu">filter</span>(a <span class="sc">%in%</span> common, b <span class="sc">%in%</span> common)</span>
+<span id="cb110-11"><a href="#cb110-11" tabindex="-1"></a>  </span>
+<span id="cb110-12"><a href="#cb110-12" tabindex="-1"></a>  n1 <span class="ot">&lt;-</span> <span class="fu">nrow</span>(edges1)</span>
+<span id="cb110-13"><a href="#cb110-13" tabindex="-1"></a>  n2 <span class="ot">&lt;-</span> <span class="fu">nrow</span>(edges2)</span>
+<span id="cb110-14"><a href="#cb110-14" tabindex="-1"></a>  shared <span class="ot">&lt;-</span> <span class="fu">nrow</span>(<span class="fu">inner_join</span>(edges1, edges2, <span class="at">by =</span> <span class="fu">c</span>(<span class="st">&quot;a&quot;</span>, <span class="st">&quot;b&quot;</span>)))</span>
+<span id="cb110-15"><a href="#cb110-15" tabindex="-1"></a>  possible_pairs <span class="ot">&lt;-</span> <span class="fu">choose</span>(<span class="fu">length</span>(common), <span class="dv">2</span>)</span>
+<span id="cb110-16"><a href="#cb110-16" tabindex="-1"></a>  </span>
+<span id="cb110-17"><a href="#cb110-17" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
+<span id="cb110-18"><a href="#cb110-18" tabindex="-1"></a>    <span class="at">layer1 =</span> layer1,</span>
+<span id="cb110-19"><a href="#cb110-19" tabindex="-1"></a>    <span class="at">layer2 =</span> layer2,</span>
+<span id="cb110-20"><a href="#cb110-20" tabindex="-1"></a>    <span class="at">common_students =</span> <span class="fu">length</span>(common),</span>
+<span id="cb110-21"><a href="#cb110-21" tabindex="-1"></a>    <span class="at">edges_layer1 =</span> n1,</span>
+<span id="cb110-22"><a href="#cb110-22" tabindex="-1"></a>    <span class="at">edges_layer2 =</span> n2,</span>
+<span id="cb110-23"><a href="#cb110-23" tabindex="-1"></a>    <span class="at">shared_edges =</span> shared,</span>
+<span id="cb110-24"><a href="#cb110-24" tabindex="-1"></a>    <span class="at">share =</span> shared <span class="sc">/</span> n1,</span>
+<span id="cb110-25"><a href="#cb110-25" tabindex="-1"></a>    <span class="at">expected_share =</span> n2 <span class="sc">/</span> possible_pairs,</span>
+<span id="cb110-26"><a href="#cb110-26" tabindex="-1"></a>    <span class="at">ratio =</span> share <span class="sc">/</span> expected_share,</span>
+<span id="cb110-27"><a href="#cb110-27" tabindex="-1"></a>    <span class="at">jaccard =</span> shared <span class="sc">/</span> (n1 <span class="sc">+</span> n2 <span class="sc">-</span> shared)</span>
+<span id="cb110-28"><a href="#cb110-28" tabindex="-1"></a>  )</span>
+<span id="cb110-29"><a href="#cb110-29" tabindex="-1"></a>}</span>
+<span id="cb110-30"><a href="#cb110-30" tabindex="-1"></a></span>
+<span id="cb110-31"><a href="#cb110-31" tabindex="-1"></a><span class="co"># all ordered pairs of different layers, because of share&#39;s asymmetry</span></span>
+<span id="cb110-32"><a href="#cb110-32" tabindex="-1"></a>ordered_pairs <span class="ot">&lt;-</span> <span class="fu">expand_grid</span>(</span>
+<span id="cb110-33"><a href="#cb110-33" tabindex="-1"></a>  <span class="at">layer1 =</span> <span class="fu">names</span>(layer_graphs),</span>
+<span id="cb110-34"><a href="#cb110-34" tabindex="-1"></a>  <span class="at">layer2 =</span> <span class="fu">names</span>(layer_graphs)</span>
+<span id="cb110-35"><a href="#cb110-35" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
+<span id="cb110-36"><a href="#cb110-36" tabindex="-1"></a>  <span class="fu">filter</span>(layer1 <span class="sc">!=</span> layer2)</span>
+<span id="cb110-37"><a href="#cb110-37" tabindex="-1"></a></span>
+<span id="cb110-38"><a href="#cb110-38" tabindex="-1"></a>edge_overlaps <span class="ot">&lt;-</span> <span class="fu">map2_dfr</span>(</span>
+<span id="cb110-39"><a href="#cb110-39" tabindex="-1"></a>  ordered_pairs<span class="sc">$</span>layer1,</span>
+<span id="cb110-40"><a href="#cb110-40" tabindex="-1"></a>  ordered_pairs<span class="sc">$</span>layer2,</span>
+<span id="cb110-41"><a href="#cb110-41" tabindex="-1"></a>  edge_overlap</span>
+<span id="cb110-42"><a href="#cb110-42" tabindex="-1"></a>  )</span>
+<span id="cb110-43"><a href="#cb110-43" tabindex="-1"></a></span>
+<span id="cb110-44"><a href="#cb110-44" tabindex="-1"></a>edge_overlaps <span class="sc">|&gt;</span></span>
+<span id="cb110-45"><a href="#cb110-45" tabindex="-1"></a>  <span class="fu">select</span>(layer1, layer2, shared_edges, share, expected_share, ratio, jaccard)</span></code></pre></div>
+<pre><code>## # A tibble: 12 × 7
+##    layer1              layer2  shared_edges  share expected_share  ratio jaccard
+##    &lt;chr&gt;               &lt;chr&gt;          &lt;int&gt;  &lt;dbl&gt;          &lt;dbl&gt;  &lt;dbl&gt;   &lt;dbl&gt;
+##  1 bt (close contacts) calls            499 0.0329        0.00461   7.14  0.0328
+##  2 bt (close contacts) sms              551 0.0323        0.00452   7.14  0.0321
+##  3 bt (close contacts) fb              2454 0.114         0.0214    5.33  0.105 
+##  4 calls               bt (cl…          499 0.916         0.128     7.14  0.0328
+##  5 calls               sms              438 0.753         0.00500 150.    0.578 
+##  6 calls               fb               503 0.882         0.0286   30.8   0.136 
+##  7 sms                 bt (cl…          551 0.900         0.126     7.14  0.0321
+##  8 sms                 calls            438 0.713         0.00474 150.    0.578 
+##  9 sms                 fb               576 0.9           0.0276   32.6   0.142 
+## 10 fb                  bt (cl…         2454 0.560         0.105     5.33  0.105 
+## 11 fb                  calls            503 0.138         0.00448  30.8   0.136 
+## 12 fb                  sms              576 0.145         0.00443  32.6   0.142</code></pre>
+<p>We use a matrix visualization for the shares between edges: each row
+is a layer, and each cell shows the share of its edges that are also
+present in the layer of the column.</p>
+<div class="sourceCode" id="cb112"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb112-1"><a href="#cb112-1" tabindex="-1"></a>layer_levels <span class="ot">&lt;-</span> <span class="fu">names</span>(layer_graphs)</span>
+<span id="cb112-2"><a href="#cb112-2" tabindex="-1"></a></span>
+<span id="cb112-3"><a href="#cb112-3" tabindex="-1"></a>edge_overlaps <span class="sc">|&gt;</span></span>
+<span id="cb112-4"><a href="#cb112-4" tabindex="-1"></a>  <span class="fu">mutate</span>(</span>
+<span id="cb112-5"><a href="#cb112-5" tabindex="-1"></a>    <span class="at">layer1 =</span> <span class="fu">factor</span>(layer1, <span class="at">levels =</span> layer_levels),</span>
+<span id="cb112-6"><a href="#cb112-6" tabindex="-1"></a>    <span class="at">layer2 =</span> <span class="fu">factor</span>(layer2, <span class="at">levels =</span> layer_levels)</span>
+<span id="cb112-7"><a href="#cb112-7" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb112-8"><a href="#cb112-8" tabindex="-1"></a>  <span class="fu">ggplot</span>(<span class="fu">aes</span>(<span class="at">x =</span> layer2, <span class="at">y =</span> layer1, <span class="at">fill =</span> share)) <span class="sc">+</span></span>
+<span id="cb112-9"><a href="#cb112-9" tabindex="-1"></a>  <span class="fu">geom_tile</span>(<span class="at">color =</span> <span class="st">&quot;white&quot;</span>) <span class="sc">+</span></span>
+<span id="cb112-10"><a href="#cb112-10" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="fu">aes</span>(<span class="at">label =</span> scales<span class="sc">::</span><span class="fu">percent</span>(share, <span class="at">accuracy =</span> <span class="dv">1</span>)), <span class="at">size =</span> <span class="dv">4</span>) <span class="sc">+</span></span>
+<span id="cb112-11"><a href="#cb112-11" tabindex="-1"></a>  <span class="fu">scale_fill_gradient</span>(<span class="at">low =</span> <span class="st">&quot;white&quot;</span>, <span class="at">high =</span> <span class="st">&quot;firebrick&quot;</span>, <span class="at">limits =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">1</span>)) <span class="sc">+</span></span>
+<span id="cb112-12"><a href="#cb112-12" tabindex="-1"></a>  <span class="fu">scale_y_discrete</span>(<span class="at">limits =</span> rev) <span class="sc">+</span></span>
+<span id="cb112-13"><a href="#cb112-13" tabindex="-1"></a>  <span class="fu">labs</span>(</span>
+<span id="cb112-14"><a href="#cb112-14" tabindex="-1"></a>    <span class="at">x =</span> <span class="st">&quot;&quot;</span>,</span>
+<span id="cb112-15"><a href="#cb112-15" tabindex="-1"></a>    <span class="at">y =</span> <span class="st">&quot;&quot;</span>,</span>
+<span id="cb112-16"><a href="#cb112-16" tabindex="-1"></a>    <span class="at">fill =</span> <span class="st">&quot;Share&quot;</span>,</span>
+<span id="cb112-17"><a href="#cb112-17" tabindex="-1"></a>    <span class="at">title =</span> <span class="st">&quot;Edge overlap between layers&quot;</span></span>
+<span id="cb112-18"><a href="#cb112-18" tabindex="-1"></a>  ) <span class="sc">+</span></span>
+<span id="cb112-19"><a href="#cb112-19" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span></span>
+<span id="cb112-20"><a href="#cb112-20" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">panel.grid =</span> <span class="fu">element_blank</span>())</span></code></pre></div>
+<p><img role="img" aria-label src="data:image/png;base64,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3gz9EACAmlJ4N3rNYS2VFr/f7/csbTJXuJLYmviQJHoz1AMAAIoyGMYN/ydO3Z5Od/mSEhER06KlloYtrsG3Jj5kcAQYAGSMs8/u/zlrXLI/4UedHWflhNbVYSkw649N+YXS0aUNtjXxIUkgwAAgIxnGJfuTDE+ne6hbEx+SBAIMADBs5gLLULcmPiQJBBgAYNhM+YXuTo/+WOvqkMJ802BbEx+SBAIMADB85gJLQ7VDExFta1NwcUbirYkPGRxfZAYADJ/J3tbSaTAbKkUstZ62EhERzWE1d67315fE3Bq7cAgIMADAiCip9/vrwwtM9jZ//K1xC5PFFCIAQEkEGABASQQYAEBJBBgAQEkEGABASQQYAEBJBBgAQEkEGABASQQYAEBJBBgAQEkEGABASQQYAEBJBBgAQEkEGABASQQYAEBJBBgAQEkEGABASQQYAEBJBBgAQEkEGABASQa/35/uNgAAMGRnp7sBSEr3Q/emuwnpkbv2gU9730l3K9LjnOxLP+3Zn+5WpMc5OTPS3QQogClEAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkggwAICSCDAAgJIIMACAkgiwTHVo143fq84L/Tyxqye4ZdvmGIWyr0UvvPG1wxJeuFk7o80eSdtWT/+HR7tjbel+ZkH4ptb1506fce70GQue7n89pHX9uXdvS3ELU2f76tylj/bE2tLzzILwTa3rz801nZtriu77PdtT30hgEARY6via7TabzWZv9rXX2Gra092cKB99tDvnum0PrvfqP6vn5oiIyLbN1Y9etFov3HjRrxcGMky75+nd3755vXftdfKCc+MhvQrtnqdl442mtHVheF66+5YnY2/pebTqgZ39T7etvunn33l2/6nf3Sv33xVMtW2rbxLnjxamupEp8tI9CfpeHdb37atX/uI7G7VT29fLD9YEU2376pXi/OGC1DcTGAQBljK+nTu8xeuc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" alt style="display: block; margin: auto;" /></p>
+<p>We can clearly see that phone communications happens between people
+who also meet. About 90% of the pairs who call and text each other are
+also close contacts, against about 13% expected by chance, and about 90%
+are also Facebook friends. Calls and text messages are almost subsets of
+the other two layers. The opposite does not hold: only about 3% of the
+close contacts call and text each other, and just 11% are Facebook
+friends. Most physical contacts are not accompanied by any other kind of
+relationship, meaning that students meet many more people that they keep
+in contact with. Facebook is in the middle. About 56% of the Facebook
+friendships are also close contacts (5 times more than expected by
+chance), while only 14% of them involve in calls or text messages. We
+confirm once again that calls and messages are the most similar pair,
+with a Jaccard similarity of about 0.58: 75% of the pairs who call each
+other also text each other. All other pairs of layers have a low Jaccard
+similiraty (below 0.15), since the big difference in number of edges.
+All ratios are well above 1, meaning that the layers’ edges overlap much
+more than random networks would, but each of them also contains many
+relationships that the others don’t have. We can say that the layers
+form a hierarchy: from the many occasional physical contacts, to online
+friendships, to the few close friends who call and text each other.</p>
+</div>
 </div>
 <div id="references" class="section level1">
 <h1>References</h1>

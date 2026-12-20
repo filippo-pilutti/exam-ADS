@@ -1395,6 +1395,237 @@ The most similar pair is **calls** and **text messages** (ARI about 0.31): the s
 <!-- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
 # RQ3 - Overlap between layers
 
+> Do the layers describe the same relationships and find the same important people?
+
+The four layers are defined on (almost) the same students. With the previous analysis we saw that they divide the students into related but different groups. We now want to compare the layers at a finer level, in four steps:
+
+1. **edge overlap**;
+2. **neighborhood overlap**;
+3. **centrality rankings**;
+4. **a model of physical contacts**, that means whether online and phone ties predict the intensity of physical contacts.
+
+
+
+## Edge overlap
+
+We count the **shared edges** for each pair of layers, which represent the pairs of students that are connected in both layers. To overcome the different volume of edges between layers, we consider the overlap in two ways:
+
+* the **share** of the edges of the first layer that are also present on the second layer. This measure is not symmetric, it will depend on which layer we consider as first;
+* the **Jaccard similarity** of the two sets of edges, which is the number of shared edges divided by the union of the two sets: $J(A,B) = \frac{|A \cap B|}{|A \cup B|}$. It is a symmetric measure and it goes from 0 (no shared edges) to 1 (identical sets of edges).
+
+We also consider the **expected share** which we would observe if the edges of the second layer were placed at random among the common students. The ratio between the share and the expected one will tell us how many times the overlap is larger than chance.
+
+First we represent every layer as a table od undirected edges.
+
+```{r}
+edge_table <- function(g) {
+  g <- make_undirected(g)
+  ids <- matrix(as.numeric(ends(g, E(g))), ncol = 2)
+  tibble(
+    a = pmin(ids[, 1], ids[, 2]),
+    b = pmax(ids[, 1], ids[, 2])
+  )
+}
+
+layer_edges <- map(layer_graphs, edge_table)
+```
+
+We then compare the edges of two layers.
+
+```{r}
+edge_overlap <- function(layer1, layer2) {
+  # keep only students present in both layers
+  common <- intersect(
+    as.numeric(V(layer_graphs[[layer1]])$name),
+    as.numeric(V(layer_graphs[[layer2]])$name)
+  )
+  
+  # edges between common students only
+  edges1 <- layer_edges[[layer1]] |> filter(a %in% common, b %in% common)
+  edges2 <- layer_edges[[layer2]] |> filter(a %in% common, b %in% common)
+  
+  n1 <- nrow(edges1)
+  n2 <- nrow(edges2)
+  shared <- nrow(inner_join(edges1, edges2, by = c("a", "b")))
+  possible_pairs <- choose(length(common), 2)
+  
+  tibble(
+    layer1 = layer1,
+    layer2 = layer2,
+    common_students = length(common),
+    edges_layer1 = n1,
+    edges_layer2 = n2,
+    shared_edges = shared,
+    share = shared / n1,
+    expected_share = n2 / possible_pairs,
+    ratio = share / expected_share,
+    jaccard = shared / (n1 + n2 - shared)
+  )
+}
+
+# all ordered pairs of different layers, because of share's asymmetry
+ordered_pairs <- expand_grid(
+  layer1 = names(layer_graphs),
+  layer2 = names(layer_graphs)
+) |>
+  filter(layer1 != layer2)
+
+edge_overlaps <- map2_dfr(
+  ordered_pairs$layer1,
+  ordered_pairs$layer2,
+  edge_overlap
+  )
+
+edge_overlaps |>
+  select(layer1, layer2, shared_edges, share, expected_share, ratio, jaccard)
+
+```
+
+We use a matrix visualization for the shares between edges: each row is a layer, and each cell shows the share of its edges that are also present in the layer of the column.
+
+```{r, fig.width=6, fig.height=5}
+layer_levels <- names(layer_graphs)
+
+edge_overlaps |>
+  mutate(
+    layer1 = factor(layer1, levels = layer_levels),
+    layer2 = factor(layer2, levels = layer_levels)
+  ) |>
+  ggplot(aes(x = layer2, y = layer1, fill = share)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = scales::percent(share, accuracy = 1)), size = 4) +
+  scale_fill_gradient(low = "white", high = "firebrick", limits = c(0, 1)) +
+  scale_y_discrete(limits = rev) +
+  labs(
+    x = "",
+    y = "",
+    fill = "Share",
+    title = "Edge overlap between layers"
+  ) +
+  theme_minimal() +
+  theme(panel.grid = element_blank())
+```
+
+We can clearly see that phone communications happens between people who also meet. About 90% of the pairs who call and text each other are also close contacts, against about 13% expected by chance, and about 90% are also Facebook friends. Calls and text messages are almost subsets of the other two layers. The opposite does not hold: only about 3% of the close contacts call and text each other, and just 11% are Facebook friends. Most physical contacts are not accompanied by any other kind of relationship, meaning that students meet many more people that they keep in contact with.
+Facebook is in the middle. About 56% of the Facebook friendships are also close contacts (5 times more than expected by chance), while only 14% of them involve in calls or text messages.
+We confirm once again that calls and messages are the most similar pair, with a Jaccard similarity of about 0.58: 75% of the pairs who call each other also text each other. All other pairs of layers have a low Jaccard similiraty (below 0.15), since the big difference in number of edges.
+All ratios are well above 1, meaning that the layers' edges overlap much more than random networks would, but each of them also contains many relationships that the others don't have. We can say that the layers form a hierarchy: from the many occasional physical contacts, to online friendships, to the few close friends who call and text each other.
+
+
+## Neighborhood overlap
+
+We consider now the single students and their neighborhoods: for each student present in two layers, how similar are the people they are connected two in the two layers? We again use the **Jaccard similarity** of the two neighborhoods, and we consider as the neighborhood all the students directly connected with one edge.
+
+```{r}
+# neighbors of each student
+neighbor_lists <- function(g, students) {
+  g <- induced_subgraph(make_undirected(g), students)
+  # a list with one element per student, containing the names of the neighbors
+  neighbors_list <- map(V(g)$name, function(student) neighbors(g, student)$name)
+  names(neighbors_list) <- V(g)$name
+  neighbors_list
+}
+
+jaccard <- function(x, y) {
+  if (length(union(x, y)) == 0) return(NA)
+  length(intersect(x, y)) / length(union(x, y))
+}
+
+neighborhood_overlap <- function(layer1, layer2) {
+  common <- intersect(
+    V(layer_graphs[[layer1]])$name,
+    V(layer_graphs[[layer2]]) $name
+  )
+  
+  neighbors1 <- neighbor_lists(layer_graphs[[layer1]], common)
+  neighbors2 <- neighbor_lists(layer_graphs[[layer2]], common)
+  
+  # one row per student
+  tibble(
+    layer1 = layer1,
+    layer2 = layer2,
+    student = common,
+    jaccard = map2_dbl(neighbors1[common], neighbors2[common], jaccard)
+  )
+}
+```
+
+As a term of comparison we randomly shuffle the identities of the students in the second layer, but keeping its structure unchanged, and compute again the mean Jaccard similarity. This overlap we would observe if the contacts of a student in the second layer had nothing to do with his or her contacts in the first one. We average on 20 random shuffles.
+
+```{r}
+shuffled_overlap <- function(layer1, layer2) {
+  common <- intersect(
+    V(layer_graphs[[layer1]])$name,
+    V(layer_graphs[[layer2]])$name
+  )
+
+  neighbors1 <- neighbor_lists(layer_graphs[[layer1]], common)
+  neighbors2 <- neighbor_lists(layer_graphs[[layer2]], common)
+
+  # random permutation of the students: each student is replaced by another one
+  permutation <- setNames(sample(common), common)
+
+  # same network, but with the identities of the students permuted
+  # (both the owner of each list and the neighbors inside it)
+  names(neighbors2) <- permutation[names(neighbors2)]
+  neighbors2 <- map(neighbors2, function(x) unname(permutation[x]))
+
+  mean(map2_dbl(neighbors1[common], neighbors2[common], jaccard), na.rm = TRUE)
+}
+```
+
+We compute for each pair of layers, we don't need to consider each ordered pair since Jaccard is symmetric.
+
+```{r}
+neighborhood_overlaps <- map_dfr(1:ncol(layer_pairs), function(i) {
+  neighborhood_overlap(layer_pairs[1, i], layer_pairs[2, i])
+})
+
+set.seed(42)
+
+shuffled_overlaps <- map_dfr(1:ncol(layer_pairs), function(i) {
+  tibble(
+    layer1 = layer_pairs[1, i],
+    layer2 = layer_pairs[2, i],
+    shuffled_mean = mean(replicate(20, shuffled_overlap(layer_pairs[1, i], layer_pairs[2, i])))
+  )
+})
+
+neighborhood_overlaps |>
+  filter(!is.na(jaccard)) |>
+  group_by(layer1, layer2) |>
+  summarise(
+    students = n(),
+    mean = mean(jaccard),
+    median = median(jaccard),
+    share_zero = mean(jaccard == 0),
+    share_identical = mean(jaccard == 1),
+    .groups = "drop"
+  ) |>
+  left_join(shuffled_overlaps, by = c("layer1", "layer2"))
+
+```
+
+We show the distribution of the Jaccard similarity for each pair of layers:
+
+```{r, fig.width=10}
+neighborhood_overlaps |>
+  filter(!is.na(jaccard)) |>
+  mutate(pair = paste(layer1, "-", layer2)) |>
+  ggplot(aes(x = jaccard)) +
+  geom_histogram(binwidth = 0.05, boundary = 0, fill = "firebrick") +
+  facet_wrap(~ pair, scales = "free_y") +
+  labs(
+    x = "Jaccard similarity of the neighborhoods",
+    y = "Number of students",
+    title = "Distribution of neighborhood overlap between layers"
+  ) +
+  theme_minimal()
+```
+
+
+In all pairs of layers the mean similarity of neighborhoods is much higher than the one obtained by shuffling students. Once again, **calls** and **text message** are by far the most similar pair: median jaccard is 0.67 and about 40% of the students have the same exact neighbors in both levels (seen by the peak at value 1 in the histogram). Phone communications and Facebook friendships have a mean similarity of 0.18: part of the people that a student interacts with on the phone is also their online friends, but the biggest part of their Facebook contacts doesn't interact with them on the phone.
+The pairs containing the **Bluetooth** layer have the lowest values. This is caused by the big difference in size between Bluetooth and the other layers: Bluetooth contains much more relationships than other layers, so a close contacts neighborhood might contain a phone one, but is considerably larger. For each pair of layers, there is only a small amount of students who don't share any contacts in their neighborhood between two layers, between 6 and 9%.
 
 
 
