@@ -1845,9 +1845,158 @@ Between the layers, the correlations are all positive but more moderate (Spearma
 **Degree** is the most coherent measure between layers, while betweenness, PageRank and power relate much less, since they depend more on the global structure of the network. In all four of the matrices, **calls and sms** is always the most similar pair. 
 
 
+## A model of physical contacts
+
+In the last step, we investigate whether online and phone ties **predict the intensity of physical contacts**: do two students who are Facebook friends, or who call and text each other, tend to spend more time close to each other?
+
+Our unit of analysis is a pair of students, described by:
+
+* `scans`: number of close-contact scans in which the two students were detected together, 0 if they never had a close contact. This represents the intensity of their physical contact;
+* `fb`: 1 if they are Facebook friends, 0 otherwise;
+* `phone`: 1 if they called or texted each other at least once, 0 otherwise.
+
+We keep a single variable `phone` that merges both calls and sms because, as we have already seen, they largely overlap.
+
+We consider only the students that are present in all four layers: for a student who does not appear in a layer we cannot know whether a tie with another student is missing or simply not recorded.
+
+```{r}
+# common students across all layers
+common_students_all_layers <- Reduce(
+  intersect,
+  map(layer_graphs, function(g) as.numeric(V(g)$name))
+)
+
+length(common_students_all_layers)
+
+# define labels for ties of a pair
+tie_type <- function(fb, phone) {
+  type <- case_when(
+    fb == 1 & phone == 1 ~ "Facebook and phone",
+    fb == 1 ~ "Facebook only",
+    phone == 1 ~ "phone only",
+    TRUE ~ "none"
+  )
+  factor(type, levels = c("none", "Facebook only", "phone only", "Facebook and phone"))
+}
+
+# function to add the variables fb, calls, sms, and phone
+# to a table of pairs (a, b).
+add_ties <- function(pairs) {
+  pairs |>
+    left_join(
+      mutate(layer_edges[["fb"]], fb = 1),
+      by = c("a", "b")
+    ) |>
+    left_join(
+      mutate(layer_edges[["calls"]], calls = 1),
+      by = c("a", "b")
+    ) |>
+    left_join(
+      mutate(layer_edges[["sms"]], sms = 1),
+      by = c("a", "b")
+    ) |>
+    # pairs not found in a layer are not connected in that layer
+    mutate(
+      across(c(fb, calls, sms), function(x) replace_na(x, 0)),
+      phone = as.numeric(calls == 1 | sms == 1),
+      ties = tie_type(fb, phone)
+    )
+}
+
+# we add number of scans to the close contacts
+close_contacts <- edge_table(bt_graph) |>
+  mutate(scans = E(bt_graph)$weight)
+
+# all pairs of students present in all four layers
+all_pairs <- combn(sort(common_students_all_layers), 2)
+
+all_pairs <- tibble(a = all_pairs[1, ], b = all_pairs[2, ]) |>
+  left_join(close_contacts, by = c("a", "b")) |>
+  mutate(scans = replace_na(scans, 0)) |>
+  add_ties()
+```
+
+First description: for each kind of tie, how many pairs had at least one close contact, and how intense was it?
+
+```{r}
+all_pairs |>
+  group_by(ties) |>
+  summarise(
+    pairs = n(),
+    share_contact = mean(scans > 0),
+    median_scans = median(scans[scans > 0])
+  )
+```
+
+
+We now fit a linear model on the pairs who had at least one close contact, to explain the intensity of the contact with the two other ties:
+
+$$\log_{10}(\text{scans}) = \beta_0 + \beta_1 \cdot \text{fb} + \beta_2 \cdot \text{phone}$$
+
+We use the logarithm of the number of scans because the scans are very skewed.
+
+```{r}
+contact_pairs <- all_pairs |>
+  filter(scans > 0)
+
+contact_model <- lm(log10(scans) ~ fb + phone, data = contact_pairs)
+
+summary(contact_model)
+
+# coefficients on the original scale: multiplicative effects on the number of scans
+10^coef(contact_model)
+```
+
+We visualize the model by building a grid with all the combinations of the variables (`data_grid`), add the predictions of the model (`add_predictions`) and plot them over the observed distributions of the scans.
+
+```{r, fig.width = 8, fig.height = 5}
+predictions <- contact_pairs |>
+  data_grid(fb, phone) |>
+  add_predictions(contact_model) |>
+  mutate(
+    ties = tie_type(fb, phone),
+    predicted_scans = 10^pred
+    )
+
+predictions
+
+contact_pairs |> ggplot(aes(x = ties, y = scans)) +
+  geom_boxplot(fill = "grey90", outlier.alpha = 0.2) +
+  # predictions are in the log scale, we transform them back
+  geom_point(
+    data = predictions,
+    aes(y = 10^pred),
+    color = "firebrick",
+    size = 4
+    ) +
+  scale_y_log10() +
+  labs(
+    x = "Ties between two students",
+    y = "Number of close-contacts scans (log scale)",
+    title = "Intensity of the physical contact and other ties",
+    subtitle = "Predictions in red"
+  ) +
+  theme_minimal()
+```
+
+
+Online and phone ties predict if two students physically meet. Between the couples with no such ties only 12% have at least a close physical contact, between Facebook friends 52%, between who calls or texts 83%, and between who has both ties it goes up to 91%. They also predict the intensity of the contacts: for pairs of students that share close contacts, both coefficients are positive and significant. Being Facebook friends multiplies the number of scans by about 5, and texting or calling by about 6. Students with both ties tend to meet 30 times more than students without any tie (about 90 scans against 3).
+
+Model predictions, represented by the red dots, are close to the observed values for pair with only Facebook ties and with both ties, while the model tends to **overestimate** the intensity of the scans between pairs with no ties and **underestimate** the intensity for the pairs with only phone communication ties. However, the model accounts for only approximately 28% of the variability ($R^2 \approx 0.28$), with substantial variation within each group. Main pairs without additional ties meet frequently (for example, classmates who are not online friends), whereas some pairs of friends rarely meet. So, these types of ties are informative about the average intensity of physical contact but have limited predictive capabilities for individual pairs.
+
+The group **phone only** is quite small: as we have seen, almost all pairs of students who communicate through phone, are also Facebook friends.
 
 
 
+## Conclusions on RQ3
+
+* **The layers describe different but nested relationships.** Almost all pairs who call or text each other are also connected through physical contact and Facebook friendships, whereas only a small fraction of physical contacts are accompanied by other types of ties. The layers form a hierarchy: many occasional physical contacts, some of which correspond to online friendships, and a smaller number of close relationships that also involve phone communication.
+
+* **The same pattern holds at the individual student level.** A student's neighborhoods across different layers overlap much more than expected by chance. Calls and SMS exhibit almost identical neighborhoods, whereas physical contact neighborhoods are substantially larger than those in other layers.
+
+* **Central students are only partially the same across layers.** Centrality measures are positively but moderately correlated across layers: students who occupy central positions in the physical contact network are not necessarily central in phone communication or online friendship networks.
+
+* **Online and phone ties predict physical contact.** Pairs connected through Facebook or phone communication meet much more frequently and spend considerably more time together. However, these ties explain only part of the variability in physical contact.
 
 
 
