@@ -12,7 +12,7 @@
 
 <meta name="author" content="Filippo Pilutti" />
 
-<meta name="date" content="2026-12-20" />
+<meta name="date" content="2026-12-21" />
 
 <title>Copenhagen Networks Study</title>
 
@@ -145,7 +145,7 @@ pointer-events: auto;
 <header>
 <h1 class="title toc-ignore">Copenhagen Networks Study</h1>
 <h3 class="author">Filippo Pilutti</h3>
-<h3 class="date">2026-12-20</h3>
+<h3 class="date">2026-12-21</h3>
 </header>
 
 <hr>
@@ -226,6 +226,15 @@ across the layers</a></li>
 <li><a href="#rq3---overlap-between-layers" id="toc-rq3---overlap-between-layers">RQ3 - Overlap between layers</a>
 <ul>
 <li><a href="#edge-overlap" id="toc-edge-overlap">Edge overlap</a></li>
+<li><a href="#neighborhood-overlap" id="toc-neighborhood-overlap">Neighborhood overlap</a></li>
+<li><a href="#centrality-rankings-and-power" id="toc-centrality-rankings-and-power">Centrality rankings and power</a>
+<ul>
+<li><a href="#power" id="toc-power">Power</a></li>
+<li><a href="#compute-centralities-and-power" id="toc-compute-centralities-and-power">Compute centralities and
+power</a></li>
+<li><a href="#correlation-between-centrality-rankings" id="toc-correlation-between-centrality-rankings">Correlation between
+centrality rankings</a></li>
+</ul></li>
 </ul></li>
 <li><a href="#references" id="toc-references">References</a></li>
 </ul>
@@ -359,7 +368,8 @@ share the same structure.</p>
 <span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a><span class="fu">library</span>(ggplot2)</span>
 <span id="cb1-4"><a href="#cb1-4" tabindex="-1"></a><span class="fu">library</span>(igraph)</span>
 <span id="cb1-5"><a href="#cb1-5" tabindex="-1"></a><span class="fu">library</span>(tidygraph)</span>
-<span id="cb1-6"><a href="#cb1-6" tabindex="-1"></a><span class="fu">library</span>(ggraph)</span></code></pre></div>
+<span id="cb1-6"><a href="#cb1-6" tabindex="-1"></a><span class="fu">library</span>(ggraph)</span>
+<span id="cb1-7"><a href="#cb1-7" tabindex="-1"></a><span class="fu">library</span>(corrplot)</span></code></pre></div>
 </div>
 <div id="nodes" class="section level2">
 <h2>Nodes</h2>
@@ -2133,7 +2143,7 @@ four steps:</p>
 <ol style="list-style-type: decimal">
 <li><strong>edge overlap</strong>;</li>
 <li><strong>neighborhood overlap</strong>;</li>
-<li><strong>centrality rankings</strong>;</li>
+<li><strong>centrality rankings and power</strong>;</li>
 <li><strong>a model of physical contacts</strong>, that means whether
 online and phone ties predict the intensity of physical contacts.</li>
 </ol>
@@ -2273,6 +2283,237 @@ more than random networks would, but each of them also contains many
 relationships that the others don’t have. We can say that the layers
 form a hierarchy: from the many occasional physical contacts, to online
 friendships, to the few close friends who call and text each other.</p>
+</div>
+<div id="neighborhood-overlap" class="section level2">
+<h2>Neighborhood overlap</h2>
+<p>We consider now the single students and their neighborhoods: for each
+student present in two layers, how similar are the people they are
+connected two in the two layers? We again use the <strong>Jaccard
+similarity</strong> of the two neighborhoods, and we consider as the
+neighborhood all the students directly connected with one edge.</p>
+<div class="sourceCode" id="cb113"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb113-1"><a href="#cb113-1" tabindex="-1"></a><span class="co"># neighbors of each student</span></span>
+<span id="cb113-2"><a href="#cb113-2" tabindex="-1"></a>neighbor_lists <span class="ot">&lt;-</span> <span class="cf">function</span>(g, students) {</span>
+<span id="cb113-3"><a href="#cb113-3" tabindex="-1"></a>  g <span class="ot">&lt;-</span> <span class="fu">induced_subgraph</span>(<span class="fu">make_undirected</span>(g), students)</span>
+<span id="cb113-4"><a href="#cb113-4" tabindex="-1"></a>  <span class="co"># a list with one element per student, containing the names of the neighbors</span></span>
+<span id="cb113-5"><a href="#cb113-5" tabindex="-1"></a>  neighbors_list <span class="ot">&lt;-</span> <span class="fu">map</span>(<span class="fu">V</span>(g)<span class="sc">$</span>name, <span class="cf">function</span>(student) <span class="fu">neighbors</span>(g, student)<span class="sc">$</span>name)</span>
+<span id="cb113-6"><a href="#cb113-6" tabindex="-1"></a>  <span class="fu">names</span>(neighbors_list) <span class="ot">&lt;-</span> <span class="fu">V</span>(g)<span class="sc">$</span>name</span>
+<span id="cb113-7"><a href="#cb113-7" tabindex="-1"></a>  neighbors_list</span>
+<span id="cb113-8"><a href="#cb113-8" tabindex="-1"></a>}</span>
+<span id="cb113-9"><a href="#cb113-9" tabindex="-1"></a></span>
+<span id="cb113-10"><a href="#cb113-10" tabindex="-1"></a>jaccard <span class="ot">&lt;-</span> <span class="cf">function</span>(x, y) {</span>
+<span id="cb113-11"><a href="#cb113-11" tabindex="-1"></a>  <span class="cf">if</span> (<span class="fu">length</span>(<span class="fu">union</span>(x, y)) <span class="sc">==</span> <span class="dv">0</span>) <span class="fu">return</span>(<span class="cn">NA</span>)</span>
+<span id="cb113-12"><a href="#cb113-12" tabindex="-1"></a>  <span class="fu">length</span>(<span class="fu">intersect</span>(x, y)) <span class="sc">/</span> <span class="fu">length</span>(<span class="fu">union</span>(x, y))</span>
+<span id="cb113-13"><a href="#cb113-13" tabindex="-1"></a>}</span>
+<span id="cb113-14"><a href="#cb113-14" tabindex="-1"></a></span>
+<span id="cb113-15"><a href="#cb113-15" tabindex="-1"></a>neighborhood_overlap <span class="ot">&lt;-</span> <span class="cf">function</span>(layer1, layer2) {</span>
+<span id="cb113-16"><a href="#cb113-16" tabindex="-1"></a>  common <span class="ot">&lt;-</span> <span class="fu">intersect</span>(</span>
+<span id="cb113-17"><a href="#cb113-17" tabindex="-1"></a>    <span class="fu">V</span>(layer_graphs[[layer1]])<span class="sc">$</span>name,</span>
+<span id="cb113-18"><a href="#cb113-18" tabindex="-1"></a>    <span class="fu">V</span>(layer_graphs[[layer2]]) <span class="sc">$</span>name</span>
+<span id="cb113-19"><a href="#cb113-19" tabindex="-1"></a>  )</span>
+<span id="cb113-20"><a href="#cb113-20" tabindex="-1"></a>  </span>
+<span id="cb113-21"><a href="#cb113-21" tabindex="-1"></a>  neighbors1 <span class="ot">&lt;-</span> <span class="fu">neighbor_lists</span>(layer_graphs[[layer1]], common)</span>
+<span id="cb113-22"><a href="#cb113-22" tabindex="-1"></a>  neighbors2 <span class="ot">&lt;-</span> <span class="fu">neighbor_lists</span>(layer_graphs[[layer2]], common)</span>
+<span id="cb113-23"><a href="#cb113-23" tabindex="-1"></a>  </span>
+<span id="cb113-24"><a href="#cb113-24" tabindex="-1"></a>  <span class="co"># one row per student</span></span>
+<span id="cb113-25"><a href="#cb113-25" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
+<span id="cb113-26"><a href="#cb113-26" tabindex="-1"></a>    <span class="at">layer1 =</span> layer1,</span>
+<span id="cb113-27"><a href="#cb113-27" tabindex="-1"></a>    <span class="at">layer2 =</span> layer2,</span>
+<span id="cb113-28"><a href="#cb113-28" tabindex="-1"></a>    <span class="at">student =</span> common,</span>
+<span id="cb113-29"><a href="#cb113-29" tabindex="-1"></a>    <span class="at">jaccard =</span> <span class="fu">map2_dbl</span>(neighbors1[common], neighbors2[common], jaccard)</span>
+<span id="cb113-30"><a href="#cb113-30" tabindex="-1"></a>  )</span>
+<span id="cb113-31"><a href="#cb113-31" tabindex="-1"></a>}</span></code></pre></div>
+<p>As a term of comparison we randomly shuffle the identities of the
+students in the second layer, but keeping its structure unchanged, and
+compute again the mean Jaccard similarity. This overlap we would observe
+if the contacts of a student in the second layer had nothing to do with
+his or her contacts in the first one. We average on 20 random
+shuffles.</p>
+<div class="sourceCode" id="cb114"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb114-1"><a href="#cb114-1" tabindex="-1"></a>shuffled_overlap <span class="ot">&lt;-</span> <span class="cf">function</span>(layer1, layer2) {</span>
+<span id="cb114-2"><a href="#cb114-2" tabindex="-1"></a>  common <span class="ot">&lt;-</span> <span class="fu">intersect</span>(</span>
+<span id="cb114-3"><a href="#cb114-3" tabindex="-1"></a>    <span class="fu">V</span>(layer_graphs[[layer1]])<span class="sc">$</span>name,</span>
+<span id="cb114-4"><a href="#cb114-4" tabindex="-1"></a>    <span class="fu">V</span>(layer_graphs[[layer2]])<span class="sc">$</span>name</span>
+<span id="cb114-5"><a href="#cb114-5" tabindex="-1"></a>  )</span>
+<span id="cb114-6"><a href="#cb114-6" tabindex="-1"></a></span>
+<span id="cb114-7"><a href="#cb114-7" tabindex="-1"></a>  neighbors1 <span class="ot">&lt;-</span> <span class="fu">neighbor_lists</span>(layer_graphs[[layer1]], common)</span>
+<span id="cb114-8"><a href="#cb114-8" tabindex="-1"></a>  neighbors2 <span class="ot">&lt;-</span> <span class="fu">neighbor_lists</span>(layer_graphs[[layer2]], common)</span>
+<span id="cb114-9"><a href="#cb114-9" tabindex="-1"></a></span>
+<span id="cb114-10"><a href="#cb114-10" tabindex="-1"></a>  <span class="co"># random permutation of the students: each student is replaced by another one</span></span>
+<span id="cb114-11"><a href="#cb114-11" tabindex="-1"></a>  permutation <span class="ot">&lt;-</span> <span class="fu">setNames</span>(<span class="fu">sample</span>(common), common)</span>
+<span id="cb114-12"><a href="#cb114-12" tabindex="-1"></a></span>
+<span id="cb114-13"><a href="#cb114-13" tabindex="-1"></a>  <span class="co"># same network, but with the identities of the students permuted</span></span>
+<span id="cb114-14"><a href="#cb114-14" tabindex="-1"></a>  <span class="co"># (both the owner of each list and the neighbors inside it)</span></span>
+<span id="cb114-15"><a href="#cb114-15" tabindex="-1"></a>  <span class="fu">names</span>(neighbors2) <span class="ot">&lt;-</span> permutation[<span class="fu">names</span>(neighbors2)]</span>
+<span id="cb114-16"><a href="#cb114-16" tabindex="-1"></a>  neighbors2 <span class="ot">&lt;-</span> <span class="fu">map</span>(neighbors2, <span class="cf">function</span>(x) <span class="fu">unname</span>(permutation[x]))</span>
+<span id="cb114-17"><a href="#cb114-17" tabindex="-1"></a></span>
+<span id="cb114-18"><a href="#cb114-18" tabindex="-1"></a>  <span class="fu">mean</span>(<span class="fu">map2_dbl</span>(neighbors1[common], neighbors2[common], jaccard), <span class="at">na.rm =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb114-19"><a href="#cb114-19" tabindex="-1"></a>}</span></code></pre></div>
+<p>We compute for each pair of layers, we don’t need to consider each
+ordered pair since Jaccard is symmetric.</p>
+<div class="sourceCode" id="cb115"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb115-1"><a href="#cb115-1" tabindex="-1"></a>neighborhood_overlaps <span class="ot">&lt;-</span> <span class="fu">map_dfr</span>(<span class="dv">1</span><span class="sc">:</span><span class="fu">ncol</span>(layer_pairs), <span class="cf">function</span>(i) {</span>
+<span id="cb115-2"><a href="#cb115-2" tabindex="-1"></a>  <span class="fu">neighborhood_overlap</span>(layer_pairs[<span class="dv">1</span>, i], layer_pairs[<span class="dv">2</span>, i])</span>
+<span id="cb115-3"><a href="#cb115-3" tabindex="-1"></a>})</span>
+<span id="cb115-4"><a href="#cb115-4" tabindex="-1"></a></span>
+<span id="cb115-5"><a href="#cb115-5" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb115-6"><a href="#cb115-6" tabindex="-1"></a></span>
+<span id="cb115-7"><a href="#cb115-7" tabindex="-1"></a>shuffled_overlaps <span class="ot">&lt;-</span> <span class="fu">map_dfr</span>(<span class="dv">1</span><span class="sc">:</span><span class="fu">ncol</span>(layer_pairs), <span class="cf">function</span>(i) {</span>
+<span id="cb115-8"><a href="#cb115-8" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
+<span id="cb115-9"><a href="#cb115-9" tabindex="-1"></a>    <span class="at">layer1 =</span> layer_pairs[<span class="dv">1</span>, i],</span>
+<span id="cb115-10"><a href="#cb115-10" tabindex="-1"></a>    <span class="at">layer2 =</span> layer_pairs[<span class="dv">2</span>, i],</span>
+<span id="cb115-11"><a href="#cb115-11" tabindex="-1"></a>    <span class="at">shuffled_mean =</span> <span class="fu">mean</span>(<span class="fu">replicate</span>(<span class="dv">20</span>, <span class="fu">shuffled_overlap</span>(layer_pairs[<span class="dv">1</span>, i], layer_pairs[<span class="dv">2</span>, i])))</span>
+<span id="cb115-12"><a href="#cb115-12" tabindex="-1"></a>  )</span>
+<span id="cb115-13"><a href="#cb115-13" tabindex="-1"></a>})</span>
+<span id="cb115-14"><a href="#cb115-14" tabindex="-1"></a></span>
+<span id="cb115-15"><a href="#cb115-15" tabindex="-1"></a>neighborhood_overlaps <span class="sc">|&gt;</span></span>
+<span id="cb115-16"><a href="#cb115-16" tabindex="-1"></a>  <span class="fu">filter</span>(<span class="sc">!</span><span class="fu">is.na</span>(jaccard)) <span class="sc">|&gt;</span></span>
+<span id="cb115-17"><a href="#cb115-17" tabindex="-1"></a>  <span class="fu">group_by</span>(layer1, layer2) <span class="sc">|&gt;</span></span>
+<span id="cb115-18"><a href="#cb115-18" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
+<span id="cb115-19"><a href="#cb115-19" tabindex="-1"></a>    <span class="at">students =</span> <span class="fu">n</span>(),</span>
+<span id="cb115-20"><a href="#cb115-20" tabindex="-1"></a>    <span class="at">mean =</span> <span class="fu">mean</span>(jaccard),</span>
+<span id="cb115-21"><a href="#cb115-21" tabindex="-1"></a>    <span class="at">median =</span> <span class="fu">median</span>(jaccard),</span>
+<span id="cb115-22"><a href="#cb115-22" tabindex="-1"></a>    <span class="at">share_zero =</span> <span class="fu">mean</span>(jaccard <span class="sc">==</span> <span class="dv">0</span>),</span>
+<span id="cb115-23"><a href="#cb115-23" tabindex="-1"></a>    <span class="at">share_identical =</span> <span class="fu">mean</span>(jaccard <span class="sc">==</span> <span class="dv">1</span>),</span>
+<span id="cb115-24"><a href="#cb115-24" tabindex="-1"></a>    <span class="at">.groups =</span> <span class="st">&quot;drop&quot;</span></span>
+<span id="cb115-25"><a href="#cb115-25" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb115-26"><a href="#cb115-26" tabindex="-1"></a>  <span class="fu">left_join</span>(shuffled_overlaps, <span class="at">by =</span> <span class="fu">c</span>(<span class="st">&quot;layer1&quot;</span>, <span class="st">&quot;layer2&quot;</span>))</span></code></pre></div>
+<pre><code>## # A tibble: 6 × 8
+##   layer1  layer2 students   mean median share_zero share_identical shuffled_mean
+##   &lt;chr&gt;   &lt;chr&gt;     &lt;int&gt;  &lt;dbl&gt;  &lt;dbl&gt;      &lt;dbl&gt;           &lt;dbl&gt;         &lt;dbl&gt;
+## 1 bt (cl… calls       487 0.0441 0.0303     0.0945         0.00205       0.00439
+## 2 bt (cl… fb          640 0.105  0.0909     0.0609         0             0.0158 
+## 3 bt (cl… sms         521 0.0437 0.0294     0.0787         0.00192       0.00406
+## 4 calls   fb          504 0.178  0.143      0.0694         0.00794       0.00376
+## 5 calls   sms         496 0.675  0.667      0.0645         0.401         0.00237
+## 6 sms     fb          537 0.182  0.143      0.0615         0.00559       0.00384</code></pre>
+<p>We show the distribution of the Jaccard similarity for each pair of
+layers:</p>
+<div class="sourceCode" id="cb117"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb117-1"><a href="#cb117-1" tabindex="-1"></a>neighborhood_overlaps <span class="sc">|&gt;</span></span>
+<span id="cb117-2"><a href="#cb117-2" tabindex="-1"></a>  <span class="fu">filter</span>(<span class="sc">!</span><span class="fu">is.na</span>(jaccard)) <span class="sc">|&gt;</span></span>
+<span id="cb117-3"><a href="#cb117-3" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">pair =</span> <span class="fu">paste</span>(layer1, <span class="st">&quot;-&quot;</span>, layer2)) <span class="sc">|&gt;</span></span>
+<span id="cb117-4"><a href="#cb117-4" tabindex="-1"></a>  <span class="fu">ggplot</span>(<span class="fu">aes</span>(<span class="at">x =</span> jaccard)) <span class="sc">+</span></span>
+<span id="cb117-5"><a href="#cb117-5" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">binwidth =</span> <span class="fl">0.05</span>, <span class="at">boundary =</span> <span class="dv">0</span>, <span class="at">fill =</span> <span class="st">&quot;firebrick&quot;</span>) <span class="sc">+</span></span>
+<span id="cb117-6"><a href="#cb117-6" tabindex="-1"></a>  <span class="fu">facet_wrap</span>(<span class="sc">~</span> pair, <span class="at">scales =</span> <span class="st">&quot;free_y&quot;</span>) <span class="sc">+</span></span>
+<span id="cb117-7"><a href="#cb117-7" tabindex="-1"></a>  <span class="fu">labs</span>(</span>
+<span id="cb117-8"><a href="#cb117-8" tabindex="-1"></a>    <span class="at">x =</span> <span class="st">&quot;Jaccard similarity of the neighborhoods&quot;</span>,</span>
+<span id="cb117-9"><a href="#cb117-9" tabindex="-1"></a>    <span class="at">y =</span> <span class="st">&quot;Number of students&quot;</span>,</span>
+<span id="cb117-10"><a href="#cb117-10" tabindex="-1"></a>    <span class="at">title =</span> <span class="st">&quot;Distribution of neighborhood overlap between layers&quot;</span></span>
+<span id="cb117-11"><a href="#cb117-11" tabindex="-1"></a>  ) <span class="sc">+</span></span>
+<span id="cb117-12"><a href="#cb117-12" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div>
+<p><img role="img" aria-label src="data:image/png;base64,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" alt style="display: block; margin: auto;" /></p>
+<p>In all pairs of layers the mean similarity of neighborhoods is much
+higher than the one obtained by shuffling students. Once again,
+<strong>calls</strong> and <strong>text message</strong> are by far the
+most similar pair: median jaccard is 0.67 and about 40% of the students
+have the same exact neighbors in both levels (seen by the peak at value
+1 in the histogram). Phone communications and Facebook friendships have
+a mean similarity of 0.18: part of the people that a student interacts
+with on the phone is also their online friends, but the biggest part of
+their Facebook contacts doesn’t interact with them on the phone. The
+pairs containing the <strong>Bluetooth</strong> layer have the lowest
+values. This is caused by the big difference in size between Bluetooth
+and the other layers: Bluetooth contains much more relationships than
+other layers, so a close contacts neighborhood might contain a phone
+one, but is considerably larger. For each pair of layers, there is only
+a small amount of students who don’t share any contacts in their
+neighborhood between two layers, between 6 and 9%.</p>
+</div>
+<div id="centrality-rankings-and-power" class="section level2">
+<h2>Centrality rankings and power</h2>
+<p>We want to compare important students across the layers, and check
+whether they are the same in every layer. We measure the importance with
+three centrality and the power measure:</p>
+<ul>
+<li><strong>degree</strong></li>
+<li><strong>betweenness</strong></li>
+<li><strong>PageRank</strong></li>
+<li><strong>power</strong></li>
+</ul>
+<div id="power" class="section level3">
+<h3>Power</h3>
+<p>A student is powerful if he or she is connected to powerless
+students, which have few alternatives. Power <span class="math inline">\(x\)</span> is the solution of the equation <span class="math inline">\(x_i = \sum_k a_{k,i} / x_k\)</span>. The solution
+exists only if the network is <strong>regularizable</strong>, but since
+we can’t guarantee it for our networks, we use the <strong>diagonal
+perturbation</strong> technique by adding to the adjacency matrix a
+small loop of weight 0.05 on each node (<span class="math inline">\(A +
+\epsilon I\)</span>), which makes every network regularizable.</p>
+<p>We compute the power only on the <strong>giant component</strong> of
+each network; for the students outside of it, the power is missing
+(<code>NA</code>).</p>
+<div class="sourceCode" id="cb118"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb118-1"><a href="#cb118-1" tabindex="-1"></a><span class="co"># Compute power x = (1/x) A </span></span>
+<span id="cb118-2"><a href="#cb118-2" tabindex="-1"></a><span class="co">#INPUT</span></span>
+<span id="cb118-3"><a href="#cb118-3" tabindex="-1"></a><span class="co"># A = graph adjacency matrix</span></span>
+<span id="cb118-4"><a href="#cb118-4" tabindex="-1"></a><span class="co"># t = precision</span></span>
+<span id="cb118-5"><a href="#cb118-5" tabindex="-1"></a><span class="co"># OUTPUT</span></span>
+<span id="cb118-6"><a href="#cb118-6" tabindex="-1"></a><span class="co"># A list with:</span></span>
+<span id="cb118-7"><a href="#cb118-7" tabindex="-1"></a><span class="co"># vector = power vector</span></span>
+<span id="cb118-8"><a href="#cb118-8" tabindex="-1"></a><span class="co"># iter = number of iterations</span></span>
+<span id="cb118-9"><a href="#cb118-9" tabindex="-1"></a></span>
+<span id="cb118-10"><a href="#cb118-10" tabindex="-1"></a>power <span class="ot">=</span> <span class="cf">function</span>(A, t) {</span>
+<span id="cb118-11"><a href="#cb118-11" tabindex="-1"></a>  n <span class="ot">=</span> <span class="fu">dim</span>(A)[<span class="dv">1</span>];</span>
+<span id="cb118-12"><a href="#cb118-12" tabindex="-1"></a>  <span class="co"># x_2k</span></span>
+<span id="cb118-13"><a href="#cb118-13" tabindex="-1"></a>  x0 <span class="ot">=</span> <span class="fu">rep</span>(<span class="dv">0</span>, n);</span>
+<span id="cb118-14"><a href="#cb118-14" tabindex="-1"></a>  <span class="co"># x_2k+1</span></span>
+<span id="cb118-15"><a href="#cb118-15" tabindex="-1"></a>  x1 <span class="ot">=</span> <span class="fu">rep</span>(<span class="dv">1</span>, n);</span>
+<span id="cb118-16"><a href="#cb118-16" tabindex="-1"></a>  <span class="co"># x_2k+2</span></span>
+<span id="cb118-17"><a href="#cb118-17" tabindex="-1"></a>  x2 <span class="ot">=</span> <span class="fu">rep</span>(<span class="dv">1</span>, n);</span>
+<span id="cb118-18"><a href="#cb118-18" tabindex="-1"></a>  diff <span class="ot">=</span> <span class="dv">1</span></span>
+<span id="cb118-19"><a href="#cb118-19" tabindex="-1"></a>  eps <span class="ot">=</span> <span class="dv">1</span><span class="sc">/</span><span class="dv">10</span><span class="sc">^</span>t;</span>
+<span id="cb118-20"><a href="#cb118-20" tabindex="-1"></a>  iter <span class="ot">=</span> <span class="dv">0</span>;</span>
+<span id="cb118-21"><a href="#cb118-21" tabindex="-1"></a>  <span class="cf">while</span> (diff <span class="sc">&gt;</span> eps) {</span>
+<span id="cb118-22"><a href="#cb118-22" tabindex="-1"></a>    x0 <span class="ot">=</span> x1;</span>
+<span id="cb118-23"><a href="#cb118-23" tabindex="-1"></a>    x1 <span class="ot">=</span> x2;</span>
+<span id="cb118-24"><a href="#cb118-24" tabindex="-1"></a>    x2 <span class="ot">=</span> (<span class="dv">1</span><span class="sc">/</span>x2) <span class="sc">%*%</span> A;</span>
+<span id="cb118-25"><a href="#cb118-25" tabindex="-1"></a>    diff <span class="ot">=</span> <span class="fu">sum</span>(<span class="fu">abs</span>(x2 <span class="sc">-</span> x0));</span>
+<span id="cb118-26"><a href="#cb118-26" tabindex="-1"></a>    iter <span class="ot">=</span> iter <span class="sc">+</span> <span class="dv">1</span>;</span>
+<span id="cb118-27"><a href="#cb118-27" tabindex="-1"></a>  } </span>
+<span id="cb118-28"><a href="#cb118-28" tabindex="-1"></a>  <span class="co"># it holds now: alpha x2 = (1/x2) A</span></span>
+<span id="cb118-29"><a href="#cb118-29" tabindex="-1"></a>  alpha <span class="ot">=</span> ((<span class="dv">1</span><span class="sc">/</span>x2) <span class="sc">%*%</span> A[,<span class="dv">1</span>]) <span class="sc">/</span> x2[<span class="dv">1</span>];</span>
+<span id="cb118-30"><a href="#cb118-30" tabindex="-1"></a>  <span class="co"># hence sqrt(alpha) * x2 = (1/(sqrt(alpha) * x2)) A</span></span>
+<span id="cb118-31"><a href="#cb118-31" tabindex="-1"></a>  x2 <span class="ot">=</span> <span class="fu">sqrt</span>(alpha) <span class="sc">%*%</span> x2;</span>
+<span id="cb118-32"><a href="#cb118-32" tabindex="-1"></a>  <span class="fu">return</span>(<span class="fu">list</span>(<span class="at">vector =</span> <span class="fu">as.vector</span>(x2), <span class="at">iter =</span> iter))</span>
+<span id="cb118-33"><a href="#cb118-33" tabindex="-1"></a>}</span>
+<span id="cb118-34"><a href="#cb118-34" tabindex="-1"></a></span>
+<span id="cb118-35"><a href="#cb118-35" tabindex="-1"></a>layer_power <span class="ot">&lt;-</span> <span class="cf">function</span>(g) {</span>
+<span id="cb118-36"><a href="#cb118-36" tabindex="-1"></a>  g <span class="ot">&lt;-</span> <span class="fu">largest_component</span>(<span class="fu">make_undirected</span>(g))</span>
+<span id="cb118-37"><a href="#cb118-37" tabindex="-1"></a>  <span class="co"># unweighted adjacency matrix with diagonal perturbation</span></span>
+<span id="cb118-38"><a href="#cb118-38" tabindex="-1"></a>  A <span class="ot">&lt;-</span> <span class="fu">as_adjacency_matrix</span>(g, <span class="at">sparse =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb118-39"><a href="#cb118-39" tabindex="-1"></a>  A <span class="ot">&lt;-</span> A <span class="sc">+</span> <span class="fu">diag</span>(<span class="fl">0.05</span>, <span class="fu">vcount</span>(g))</span>
+<span id="cb118-40"><a href="#cb118-40" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
+<span id="cb118-41"><a href="#cb118-41" tabindex="-1"></a>    <span class="at">student =</span> <span class="fu">V</span>(g)<span class="sc">$</span>name,</span>
+<span id="cb118-42"><a href="#cb118-42" tabindex="-1"></a>    <span class="at">power =</span> <span class="fu">power</span>(A, <span class="dv">6</span>)<span class="sc">$</span>vector</span>
+<span id="cb118-43"><a href="#cb118-43" tabindex="-1"></a>  )</span>
+<span id="cb118-44"><a href="#cb118-44" tabindex="-1"></a>}</span></code></pre></div>
+</div>
+<div id="compute-centralities-and-power" class="section level3">
+<h3>Compute centralities and power</h3>
+<div class="sourceCode" id="cb119"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb119-1"><a href="#cb119-1" tabindex="-1"></a>layer_centralities <span class="ot">&lt;-</span> <span class="cf">function</span>(g, name) {</span>
+<span id="cb119-2"><a href="#cb119-2" tabindex="-1"></a>  g_und <span class="ot">&lt;-</span> <span class="fu">make_undirected</span>(g)</span>
+<span id="cb119-3"><a href="#cb119-3" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
+<span id="cb119-4"><a href="#cb119-4" tabindex="-1"></a>    <span class="at">layer =</span> name,</span>
+<span id="cb119-5"><a href="#cb119-5" tabindex="-1"></a>    <span class="at">student =</span> <span class="fu">V</span>(g_und)<span class="sc">$</span>name,</span>
+<span id="cb119-6"><a href="#cb119-6" tabindex="-1"></a>    <span class="at">degree =</span> <span class="fu">degree</span>(g_und),</span>
+<span id="cb119-7"><a href="#cb119-7" tabindex="-1"></a>    <span class="at">betweenness =</span> <span class="fu">betweenness</span>(g_und, <span class="at">weights =</span> <span class="cn">NA</span>),</span>
+<span id="cb119-8"><a href="#cb119-8" tabindex="-1"></a>    <span class="at">pagerank =</span> <span class="fu">page_rank</span>(g_und, <span class="at">weights =</span> <span class="cn">NA</span>)<span class="sc">$</span>vector</span>
+<span id="cb119-9"><a href="#cb119-9" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb119-10"><a href="#cb119-10" tabindex="-1"></a>    <span class="fu">left_join</span>(<span class="fu">layer_power</span>(g), <span class="at">by =</span> <span class="st">&quot;student&quot;</span>)</span>
+<span id="cb119-11"><a href="#cb119-11" tabindex="-1"></a>}</span>
+<span id="cb119-12"><a href="#cb119-12" tabindex="-1"></a></span>
+<span id="cb119-13"><a href="#cb119-13" tabindex="-1"></a>centrality_names <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">&quot;degree&quot;</span>, <span class="st">&quot;betweenness&quot;</span>, <span class="st">&quot;pagerank&quot;</span>, <span class="st">&quot;power&quot;</span>)</span>
+<span id="cb119-14"><a href="#cb119-14" tabindex="-1"></a></span>
+<span id="cb119-15"><a href="#cb119-15" tabindex="-1"></a><span class="co"># one row per student and layer</span></span>
+<span id="cb119-16"><a href="#cb119-16" tabindex="-1"></a>centralities <span class="ot">&lt;-</span> <span class="fu">imap_dfr</span>(layer_graphs, layer_centralities)</span>
+<span id="cb119-17"><a href="#cb119-17" tabindex="-1"></a></span>
+<span id="cb119-18"><a href="#cb119-18" tabindex="-1"></a><span class="co"># one row per student, layer and centrality</span></span>
+<span id="cb119-19"><a href="#cb119-19" tabindex="-1"></a>centralities_long <span class="ot">&lt;-</span> centralities <span class="sc">|&gt;</span></span>
+<span id="cb119-20"><a href="#cb119-20" tabindex="-1"></a>  <span class="fu">pivot_longer</span>(</span>
+<span id="cb119-21"><a href="#cb119-21" tabindex="-1"></a>    <span class="at">cols =</span> <span class="fu">all_of</span>(centrality_names),</span>
+<span id="cb119-22"><a href="#cb119-22" tabindex="-1"></a>    <span class="at">names_to =</span> <span class="st">&quot;centrality&quot;</span>,</span>
+<span id="cb119-23"><a href="#cb119-23" tabindex="-1"></a>    <span class="at">values_to =</span> <span class="st">&quot;value&quot;</span></span>
+<span id="cb119-24"><a href="#cb119-24" tabindex="-1"></a>  )</span></code></pre></div>
+</div>
+<div id="correlation-between-centrality-rankings" class="section level3">
+<h3>Correlation between centrality rankings</h3>
+</div>
 </div>
 </div>
 <div id="references" class="section level1">

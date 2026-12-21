@@ -73,6 +73,8 @@ library(ggplot2)
 library(igraph)
 library(tidygraph)
 library(ggraph)
+library(corrplot)
+library(modelr)
 ```
 
 ## Nodes
@@ -1401,7 +1403,7 @@ The four layers are defined on (almost) the same students. With the previous ana
 
 1. **edge overlap**;
 2. **neighborhood overlap**;
-3. **centrality rankings**;
+3. **centrality rankings and power**;
 4. **a model of physical contacts**, that means whether online and phone ties predict the intensity of physical contacts.
 
 
@@ -1626,6 +1628,224 @@ neighborhood_overlaps |>
 
 In all pairs of layers the mean similarity of neighborhoods is much higher than the one obtained by shuffling students. Once again, **calls** and **text message** are by far the most similar pair: median jaccard is 0.67 and about 40% of the students have the same exact neighbors in both levels (seen by the peak at value 1 in the histogram). Phone communications and Facebook friendships have a mean similarity of 0.18: part of the people that a student interacts with on the phone is also their online friends, but the biggest part of their Facebook contacts doesn't interact with them on the phone.
 The pairs containing the **Bluetooth** layer have the lowest values. This is caused by the big difference in size between Bluetooth and the other layers: Bluetooth contains much more relationships than other layers, so a close contacts neighborhood might contain a phone one, but is considerably larger. For each pair of layers, there is only a small amount of students who don't share any contacts in their neighborhood between two layers, between 6 and 9%.
+
+
+## Centrality rankings and power
+
+We want to compare important students across the layers, and check whether they are the same in every layer. We measure the importance with three centrality and the power measure:
+
+* **degree**
+* **betweenness**
+* **PageRank**
+* **power**
+
+### Power
+
+A student is powerful if he or she is connected to powerless students, which have few alternatives. Power $x$ is the solution of the equation $x_i = \sum_k a_{k,i} / x_k$. The solution exists only if the network is **regularizable**, but since we can't guarantee it for our networks, we use the **diagonal perturbation** technique by adding to the adjacency matrix a small loop of weight 0.05 on each node ($A + \epsilon I$), which makes every network regularizable.
+
+We compute the power only on the **giant component** of each network; for the students outside of it, the power is missing (`NA`).
+
+```{r}
+# Compute power x = (1/x) A 
+#INPUT
+# A = graph adjacency matrix
+# t = precision
+# OUTPUT
+# A list with:
+# vector = power vector
+# iter = number of iterations
+
+power = function(A, t) {
+  n = dim(A)[1];
+  # x_2k
+  x0 = rep(0, n);
+  # x_2k+1
+  x1 = rep(1, n);
+  # x_2k+2
+  x2 = rep(1, n);
+  diff = 1
+  eps = 1/10^t;
+  iter = 0;
+  while (diff > eps) {
+    x0 = x1;
+    x1 = x2;
+    x2 = (1/x2) %*% A;
+    diff = sum(abs(x2 - x0));
+    iter = iter + 1;
+  } 
+  # it holds now: alpha x2 = (1/x2) A
+  alpha = ((1/x2) %*% A[,1]) / x2[1];
+  # hence sqrt(alpha) * x2 = (1/(sqrt(alpha) * x2)) A
+  x2 = sqrt(alpha) %*% x2;
+  return(list(vector = as.vector(x2), iter = iter))
+}
+
+layer_power <- function(g) {
+  g <- largest_component(make_undirected(g))
+  # unweighted adjacency matrix with diagonal perturbation
+  A <- as_adjacency_matrix(g, sparse = FALSE)
+  A <- A + diag(0.05, vcount(g))
+  tibble(
+    student = V(g)$name,
+    power = power(A, 6)$vector
+  )
+}
+```
+
+
+### Compute centralities and power
+
+```{r}
+layer_centralities <- function(g, name) {
+  g_und <- make_undirected(g)
+  tibble(
+    layer = name,
+    student = V(g_und)$name,
+    degree = degree(g_und),
+    betweenness = betweenness(g_und, weights = NA),
+    pagerank = page_rank(g_und, weights = NA)$vector
+  ) |>
+    left_join(layer_power(g), by = "student")
+}
+
+centrality_names <- c("degree", "betweenness", "pagerank", "power")
+
+# one row per student and layer
+centralities <- imap_dfr(layer_graphs, layer_centralities)
+
+# one row per student, layer and centrality
+centralities_long <- centralities |>
+  pivot_longer(
+    cols = all_of(centrality_names),
+    names_to = "centrality",
+    values_to = "value"
+  )
+```
+
+### Correlation between centrality rankings
+
+We use the **Spearman correlation** to compare the centrality rankings: its value is 1 if two rankings are identical and 0 if they are unrelated. We compute Spearman between all 16 combinations of layer and centrality, and we visualize the correlation matrix. Each correlation is computed on the students for whom both values are available (students present in both layers).
+
+```{r}
+# one column for each combination of layer and centrality
+# one row per student
+centrality_table <- centralities_long |>
+  mutate(
+    layer = if_else(layer == "bt (close contacts)", "bt", layer),
+    variable = paste(layer, centrality)
+  ) |>
+  select(student, variable, value) |>
+  pivot_wider(
+    names_from = variable,
+    values_from = value
+  ) |>
+  select(-student)
+
+spearman_matrix <- cor(
+  centrality_table,
+  method = "spearman",
+  use = "pairwise.complete.obs"
+)
+```
+
+```{r, fig.width=6, fig.height=6}
+correlation_colors <- colorRampPalette(c("steelblue", "white", "firebrick"))(200)
+
+corrplot(
+  spearman_matrix,
+  method = "color",
+  type = "lower", # symmetric matrix, we show only half
+  diag = FALSE,
+  addCoef.col = "black",
+  number.cex = 0.45,
+  tl.col = "black",
+  tl.cex = 0.8,
+  tl.srt = 45,
+  col = correlation_colors
+)
+```
+
+
+We look more closely at the correlations between the four centralities inside each layer, one matrix per layer.
+
+```{r, fig.width=6, fig.height=6}
+# 2 x x grid of plots, one per layer
+par(mfrow = c(2, 2))
+
+for (name in names(layer_graphs)) {
+  layer_matrix <- centralities |>
+    filter(layer == name) |>
+    select(all_of(centrality_names)) |>
+    cor(method = "spearman", use = "pairwise.complete.obs")
+  
+  corrplot(
+    layer_matrix,
+    method = "color",
+    type = "lower",
+    diag = FALSE,
+    addCoef.col = "black",
+    number.cex = 0.8,
+    tl.col = "black",
+    tl.srt = 45,
+    col = correlation_colors,
+    cl.pos = "n",
+    title = name,
+    mar = c(0, 0, 2, 0)
+  )
+}
+
+# back to one plot per figure
+par(mfrow = c(1, 1))
+```
+
+Inside of each layer, the four measures are highly correlated: between 0.9 and 0.99 in Bluetooth, 0.85 and 0.98 in Facebook, 0.63 and 0.89 in calls and messages. Students with many contacts are generally also bridges, connected to powerful and central students. In the sparser networks (calls and texts), **betweenness** is the centrality that relates less to the others: in fragmented networks made of smaller groups, the bridges are not necessarily the nodes with more connections.
+In the Bluetooth layer, **power almost coincides with degree** (0.97): the network is dense and everybody has many alternatives. In the other sparser networks, power is more dissimilar to the degree (0.83 - 0.90): here a student can be more powerful if its contacts have less connections.
+
+
+
+In the same way. we focus on the correlations between the layers separately for each centrality.
+
+```{r, fig.width=6, fig.height=6}
+# 2 x x grid of plots, one per layer
+par(mfrow = c(2, 2))
+
+for (measure in centrality_names) {
+  measure_matrix <- centralities |>
+    mutate(layer = if_else(layer == "bt (close contacts)", "bt", layer)) |>
+    select(layer, student, all_of(measure)) |>
+    # one column per layer, one row per student
+    pivot_wider(
+      names_from = layer,
+      values_from = all_of(measure)
+    ) |>
+    select(-student) |>
+    cor(method = "spearman", use = "pairwise.complete.obs")
+  
+  corrplot(
+    measure_matrix,
+    method = "color",
+    type = "lower",
+    diag = FALSE,
+    addCoef.col = "black",
+    number.cex = 0.8,
+    tl.col = "black",
+    tl.srt = 45,
+    col = correlation_colors,
+    cl.pos = "n",
+    title = measure,
+    mar = c(0, 0, 2, 0)
+  )
+}
+
+# back to one plot per figure
+par(mfrow = c(1, 1))
+```
+
+Between the layers, the correlations are all positive but more moderate (Spearman between 0.2 and 0.7): a central student in a layer tends to be important also in the other layers, but the rankings are far from being equivalent. The most similar pair is once again **calls and sms** (degree correlation 0.69), and the pairs with Bluetooth are the most dissimilar ones: being central in physical contacts, maybe because frequenting classes and shared spaces, does not translate to having many online friends or phone communications.
+**Degree** is the most coherent measure between layers, while betweenness, PageRank and power relate much less, since they depend more on the global structure of the network. In all four of the matrices, **calls and sms** is always the most similar pair. 
+
+
+
 
 
 
