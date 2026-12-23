@@ -2000,6 +2000,302 @@ The group **phone only** is quite small: as we have seen, almost all pairs of st
 
 
 
+<!-- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
+# RQ4 - Spreading processes
+
+> How does the structure and the definition of a social network change the way things spread?
+
+We want to simulate and compare epidemics on the four layers, representing the spread of a virus on the Bluetooth layer and the spread of misinformation on the Facebook and phone layers. We use the **SIR model**: every student can be in one of three states, which are **susceptible** (S), **infectious** (I) or **removed** (R). We proceed in four steps:
+
+1. **same process on every layer**: how far and how fast the spread goes across different layers;
+2. **role of the infection rate**: how contagious does the process need to be to spread on each layer;
+3. **biggest spreaders**: compare the students who spread a disease the most with those who spread misinformation the most;
+4. **definition of close contact**: how the spread of the disease changes with the definition of contact.
+
+## Contact network for the disease
+
+The correct contact network depends on the kind of disease, and how much of a close contact it needs in order to be able to spread from one person to another. For our analysis, we assume that, in order to have a chance of spreading, the disease requires a contact within half a meter. We translate that into a threshold for `rssi` of **-70 dBm**. We then define our new close contact network, considering this threshold.
+
+```{r}
+rssi_threshold_disease <- -70
+
+bt_disease_edges <- bt |>
+  filter(rssi < 0 & rssi >= rssi_threshold_disease) |>
+  # keep only one pair
+  mutate(a = pmin(from, to), b = pmax(from, to)) |>
+  count(a, b, name = "weight") |>
+  rename(from = a, to = b)
+
+bt_disease_graph <- build_layer_network(bt_disease_edges, directed = FALSE)
+
+# define layer graphs for the spreading processes
+spreading_graphs <- list(
+  "bt (disease)" = bt_disease_graph,
+  "calls" = make_undirected(calls_graph),
+  "sms" = make_undirected(sms_graph),
+  "fb" = fb_graph
+)
+
+# compare total contact, previous close contacts and new contacts networks
+bind_rows(
+  layer_summary(bt_all_graph, "bt - complete"),
+  layer_summary(bt_graph, "bt - within 1m"),
+  layer_summary(bt_disease_graph, "bt - within 0.5m")
+)
+```
+
+## Same process on every layer
+
+First, we use the same process on each layer, so that every difference in the outcome will depend only on the structure of the network.
+
+### The network effect
+
+The topology of a network has a clear effect on the diffusion of an epidemic, through the mean degree $\langle k \rangle$ and the quadratic mean degree $\langle k^2 \rangle$. In particular, we consider the quantity:
+
+$$\beta \tau = \ln \frac{\langle k^2 \rangle - \langle k \rangle}{\langle k^2 \rangle - 2 \langle k \rangle} > 0$$
+
+
+The lower this quantity, the more likely is the diffusione of the epidemic: it is the critical value that a process must exceed to cause a large epidemic on a network.
+
+```{r}
+betatau = function(g) {
+  d = degree(g)
+  summary(d)
+  k2 = mean(d * d)
+  k = mean(d)
+  log( (k2 - k)/(k2 - 2*k) )
+}
+
+imap_dfr(spreading_graphs, function(g, name) {
+  tibble(
+    layer = name,
+    mean_degree = mean(degree(g)),
+    mean_squared_degree = mean(degree(g)^2),
+    betatau = betatau(g)
+  )
+})
+```
+
+
+### Simulation
+
+We simulate the spread using infection rate $\beta = 0.25$ and recovery rate $\gamma = 0.5$. Every simulation starts from randomly-chosen infectious student, and we run 500 simulations per layer.
+
+Two simplifications to kkep in mind: `sir()` ignores the weights, so two students transmit the infection the same way regardless of how many times they were in contact, and all edges are active at the same time. Time is then measured in abstract units, and the results are just a comparison between the outcomes cause by the structures.
+
+```{r}
+set.seed(42)
+
+sir_simulations <- map(spreading_graphs, function(g) {
+  sir(g, beta = 0.25, gamma = 0.5, no.sim = 500)
+})
+```
+
+For every simulation, we measure:
+
+* `final_size`: the share of the students infected during the whole epidemic;
+* `peak`: the largest share of students who were infectious at the same time;
+* `peak_time`: when the peak is reached;
+* `duration`: when the last infectious student is removed.
+
+```{r}
+# Measure all the simulations of one layer
+sir_outcomes <- function(simulations, name) {
+  # number of students in the layer
+  n <- vcount(spreading_graphs[[name]])
+  
+  # repeat the same measures on every simulation, one row for each
+  map_dfr(simulations, function(s) {
+    tibble(
+      layer = name,
+      # maximum number of removed student counts everyone who was infected
+      final_size = max(s$NR) /n,
+      # largest number of students infectious at the same time
+      peak = max(s$NI) / n,
+      # find the time when max was reached
+      peak_time = s$times[which.max(s$NI)],
+      # time at the last event, when last infectious student is removed
+      duration = max(s$times)
+    )
+  })
+}
+
+# one row per simulation, per 4 layers = 2000 rows
+outcomes <- imap_dfr(sir_simulations, sir_outcomes) |>
+  # keep ordering of the layers
+  mutate(layer = factor(layer, levels = names(spreading_graphs)))
+  
+```
+
+```{r, fig.width=7, fig.height=5}
+# distribution of the final size
+outcomes |>
+  ggplot(aes(x = final_size)) +
+  geom_histogram(fill = "firebrick") +
+  facet_wrap(~ layer, scales = "free_x") +
+  labs(
+    x = "Share of students infected during the epidemic",
+    y = "Number of simulations",
+    title = "Final size of the epidemic, 500 simulations per layer"
+  ) +
+  theme_minimal()
+```
+
+
+Some epidemics die out at once without being able to spread in the network, so we only describe the size and the speed of **large outbreaks**, which are the epidemics that reach at least 10% of the students.
+
+```{r}
+outcomes |>
+  group_by(layer) |>
+  summarise(
+    share_large = mean(final_size >= 0.1),
+    largest_epidemic = max(final_size),
+    median_size = median(final_size[final_size >= 0.1]),
+    median_peak = median(peak[final_size >= 0.1]),
+    median_peak_time = median(peak_time[final_size >= 0.1]),
+    median_duration = median(duration[final_size >= 0.1])
+  )
+```
+
+We finally plot the number of infectious students over time. In every simulation we have events happening at different times, so we define a common grid of times to read the number of infectious students.
+
+```{r, fig.width=8}
+time_grid <- seq(0, 20, by = 0.1)
+
+# Summarize all the simulations of one layer at each time of the grid
+epidemic_curve <- function(simulations, name) {
+  n <- vcount(spreading_graphs[[name]])
+  
+  # table with one row per time, one column per simulation
+  # each cell represents the share of infectious students
+  infectious <- sapply(simulations, function(s) {
+    last_event <- findInterval(time_grid, s$times)
+    s$NI[last_event] / n
+  })
+  
+  # summarize each row (1 = by row)
+  tibble(
+    layer = name, 
+    time = time_grid,
+    median = apply(infectious, 1, median),
+    q10 = apply(infectious, 1, quantile, prob = 0.10),
+    q90 = apply(infectious, 1, quantile, prob = 0.90)
+  )
+}
+
+imap_dfr(sir_simulations, epidemic_curve) |>
+  mutate(layer = factor(layer, levels = names(spreading_graphs))) |>
+  ggplot(aes(x = time)) +
+  geom_ribbon(aes(ymin = q10, ymax = q90), fill = "firebrick", alpha = 0.2) +
+  geom_line(aes(y = median), color = "firebrick", linewidth = 1) +
+  facet_wrap(~ layer, scales = "free_y") +
+  labs(
+    x = "Time (abstract units)",
+    y = "Share of infectious students",
+    title = "Infectious students over time",
+    subtitle = "Median of 500 simulations (line), 10% and 90% quantiles (area)"
+  ) +
+  theme_minimal()
+```
+
+
+Epidemic outcomes differ sharply across layers: over 90% of Bluetooth simulations infect approximately 98% of students, compared with 80% reaching 92% on Facebook, while outbreaks on calls and SMS almost always die out. **Network structure** explains these differences: the critical threshold $\beta\tau$ is low for Bluetooth (0.02) and Facebook (0.04), but approaches the simulated $\beta=0.5$ for calls and SMS (0.45–0.46), where random recovery times further reduce transmission probability to 0.33. Bluetooth outbreaks are **faster**, more **intense**, and **shorter** than Facebook outbreaks, driven by high average degree rather than scale-free structure (RQ1). Even highly contagious epidemics can die out, consistent with branching processes where $R_0>1$ does not guarantee survival. Finally, **structural fragmentation limits epidemic spread** on calls and SMS, whose largest connected components contain only 65% and 80% of students, respectively.
+
+
+
+## Role of the infection rate
+
+With the same process, calls and text messages almost never have an epidemic. We investigate how contagious must a process be to spread on each layer. We keep the recovery rate fixed ($\gamma = 0.5$) and we change the infection rate $\beta$, doubling it every time. For each infection rate we measure the **mean rate of infected students** over all 500 simulations.
+
+```{r}
+infection_rates <- 2^(-8:2)
+
+# Simulate the process on one layer with a given infection rate
+simulate_rate <- function(name, rate) {
+  g <- spreading_graphs[[name]]
+  simulations <- sir(g, beta = rate, gamma = 0.5, no.sim = 500)
+  
+  final_size <- sapply(simulations, function(s) max(s$NR)) / vcount(g)
+  
+  tibble(
+    layer = name,
+    # beta * tau, with tau = 1 / gamma = 2
+    infection_rate = rate,
+    betatau = rate * 2,
+    mean_size = mean(final_size),
+    largest_epidemic = max(final_size)
+  )
+}
+
+set.seed(42)
+
+# all combinations of layer and infection rate, one row per each
+rate_results <- expand_grid(
+  name = names(spreading_graphs),
+  rate = infection_rates
+) |>
+  pmap_dfr(simulate_rate) |>
+  mutate(layer = factor(layer, levels = names(spreading_graphs)))
+```
+
+Mean share of infected students, for each value of $\beta \tau$:
+
+```{r}
+rate_results |>
+  select(layer, betatau, mean_size) |>
+  pivot_wider(names_from = layer, values_from = mean_size)
+```
+
+We plot the results together with the critical value of each layer, which we computed before using the degrees.
+
+
+```{r, fig.width=8}
+critical_values <- imap_dfr(spreading_graphs, function(g, name) {
+  tibble(
+    layer = name,
+    critical = betatau(g)
+  )
+}) |>
+  mutate(layer = factor(layer, levels = names(spreading_graphs)))
+
+rate_results |>
+  ggplot(aes(x = betatau, y = mean_size, color = layer)) +
+  # critical value of each layer
+  geom_vline(
+    data = critical_values,
+    aes(xintercept = critical, color = layer),
+    linetype = "dashed"
+  ) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  # logarithmic scale, since every rate is double the previous one
+  scale_x_log10() +
+  labs(
+    x = "Contagiousness of the process",
+    y = "Mean share of infected students",
+    color = "Layer",
+    title = "How contagious must a process be to spread?",
+    subtitle = "Mean of 500 simulations. Dashed lines: critical values of each layer"
+  ) +
+  theme_minimal()
+```
+
+What is the largest epidemic with the most contagious process?
+
+```{r}
+rate_results |>
+  filter(betatau == max(betatau)) |>
+  select(layer, mean_size, largest_epidemic)
+```
+
+The **critical value** works: in every layer the process doesn't start as long as $\beta \tau$ stays below the critical threshold (dashed line) and starts growing immediately after crossing it. Considering only the nodes degrees accurately predicts when each network becomes vulnerable. As predicted, Bluetooth is the most vulnerable layer: infecting approximately half of the students on average requires only $\beta \tau \approx 0.06$. On Facebook, the process needs to be about 4 times more contagious ($\beta \tau = 0.25$), while on SMS it needs to be over 100 times more contagious ($\beta \tau = 8$). On the calls layer, this level is never reached for any of the tested values. In dense networks, contagiousness matters less and less, the curve rises rapidly and then levels off: students quickly get infected, and higher infection rates make little to no difference. Even with highly infectious processes, on calls and sms networks the growth is slow and limited. The largest outbreak reaches approximately 62% of students on calls and 77% on SMS, slightly below the size of their giant components (65% and 80%, respectively). The average is even lower because the initially infected student often belongs to one of the smaller components, from which the process cannot spread. The takeaway is that a piece of news can reach many students on Facebook even if it is not very contagious, whereas over phone calls it must be shared with almost certainty at every contact, and even then, it cannot reach everyone.
+
+
+
+
+
+
+
 # References
 
 * P. Sapiezynski, A. Stopczynski, D. D. Lassen, S. Lehmann, "Interaction data from the Copenhagen Networks Study", *Scientific Data* 6, 315 (2019). [doi:10.1038/s41597-019-0325-x](https://doi.org/10.1038/s41597-019-0325-x)
