@@ -53,7 +53,7 @@ We address it through five research questions.
 
 **RQ3 - Overlap between layers.** Do the layers describe the same relationships and find the same important people? We measure how much the edges and the neighborhoods of the students overlap across layers, compare centrality rankings, and model whether online and phone ties predict the intensity of physical contacts.
 
-**RQ4 - Spreading processes.** Each layer supports a different kind of infection: a respiratory disease spreads through physical proximity, while news and rumours spread through calls, text messages and online social networks. We simulate SIR processes on each layer and compare how far and how fast they spread, how the outcome relates to the network structure, and whther the students who spread a disease the most are also those who spread information the most. For the disease, we also test how sensitive the results are to the definition of a close contact.
+**RQ4 - Spreading processes.** Each layer supports a different kind of infection: a respiratory disease spreads through physical proximity, while news and rumours spread through calls, text messages and online social networks. We simulate SIR processes on each layer and compare how far and how fast they spread, how the outcome relates to the network structure, and whether the students who spread a disease the most are also those who spread information the most. For the disease, we also test how sensitive the results are to the definition of a close contact.
 
 **RQ5 - Containment.** Which students should be immunized to contain an epidemic on the physical network, and can phone and or online data identify them when proximity data are not available? We compare random immunization, targeting of central nodes in each layer, and acquaintance immunization, considering the giant component, percolation, and the size of simulated epidemics.
 
@@ -2290,6 +2290,139 @@ rate_results |>
 
 The **critical value** works: in every layer the process doesn't start as long as $\beta \tau$ stays below the critical threshold (dashed line) and starts growing immediately after crossing it. Considering only the nodes degrees accurately predicts when each network becomes vulnerable. As predicted, Bluetooth is the most vulnerable layer: infecting approximately half of the students on average requires only $\beta \tau \approx 0.06$. On Facebook, the process needs to be about 4 times more contagious ($\beta \tau = 0.25$), while on SMS it needs to be over 100 times more contagious ($\beta \tau = 8$). On the calls layer, this level is never reached for any of the tested values. In dense networks, contagiousness matters less and less, the curve rises rapidly and then levels off: students quickly get infected, and higher infection rates make little to no difference. Even with highly infectious processes, on calls and sms networks the growth is slow and limited. The largest outbreak reaches approximately 62% of students on calls and 77% on SMS, slightly below the size of their giant components (65% and 80%, respectively). The average is even lower because the initially infected student often belongs to one of the smaller components, from which the process cannot spread. The takeaway is that a piece of news can reach many students on Facebook even if it is not very contagious, whereas over phone calls it must be shared with almost certainty at every contact, and even then, it cannot reach everyone.
 
+
+
+## Definition of close contact
+
+We investigate the results of the disease depending on the definition of a contact, or its ability to spread between people. We compare four different levels:
+
+* **all detections**, up to about 10 meters, which is the limit of the Bluetooth detection;
+* **within 1 meter**, the close contact definition used in the previous analysis;
+* **within half a meter**, the network used so far for the disease;
+* **within half a meter, weighted**, which is the same network, but pairs who were detected together more often are more likely to infect each other.
+
+The built-in `sir()` function ignores the weights, so we implement our own SIR model: time is discrete, an infectious student has a probability $p$ of infecting each susceptible neighbor at every step, and is removed after $t_I$ steps. One step is a day.
+
+For our disease, we consider an infection of 7 days and a probability of contagion of 0.02 for every interaction, which for us is a single scan. A pair with $w$ scans in one day has $w$ chances to transmit the disease. The daily probability of contagion is then:
+
+$$p = 1 - (1 - 0.02)^w$$
+
+```{r}
+# disease parameters
+scan_probability <- 0.02
+t_I <- 7
+
+# number of scans for each pair of students
+scans <- as_adjacency_matrix(bt_disease_graph, attr = "weight", sparse = FALSE)
+# mean number of scans in one day (28 total days)
+daily_scans <- scans / 28
+
+# daily probability of contagion of each pair
+contagion_weighted <- 1 - (1 - scan_probability)^daily_scans
+
+# mean contagion probability over the pairs who met
+mean_contagion <- mean(contagion_weighted[scans > 0])
+mean_contagion
+```
+
+In the networks without weights, every edge has this same mean probability. In this way the two networks within half a meter have the same average contagiousness, and differ only in how it is distributed among the pairs.
+
+```{r}
+contagion_matrices <- list(
+  "all detections" =
+    mean_contagion * as_adjacency_matrix(bt_all_graph, sparse = FALSE),
+  "within 1m" =
+    mean_contagion * as_adjacency_matrix(bt_graph, sparse = FALSE),
+  "within 0.5m" = 
+    mean_contagion * as_adjacency_matrix(bt_disease_graph, sparse = FALSE),
+  "within 0.5m, weighted" = contagion_weighted
+)
+```
+
+```{r}
+# Simulate one epidemic, with steps of one day
+simulate_sir <- function(contagion, t_I) {
+  n <- nrow(contagion)
+  
+  # at the beginning everyone is susceptible
+  # only one random student is infectious
+  susceptible <- rep(TRUE, n)
+  days_left <- rep(0, n)
+  first <- sample(n, 1)
+  susceptible[first] <- FALSE
+  days_left[first] <- t_I
+  day <- 0
+  
+  # goes on as long as someone is infectious
+  while (any(days_left > 0)) {
+    sources <- which(days_left > 0)
+    targets <- which(susceptible)
+    
+    # every infectious student tries to infect every susceptible one:
+    # one row per susceptible student, one column per infectious student
+    probabilities <- contagion[targets, sources, drop = FALSE]
+    success <- runif(length(probabilities)) < probabilities
+    infected <- targets[rowSums(success) > 0]
+    
+    # one day passes
+    day <- day + 1
+    days_left[sources] <- days_left[sources] - 1
+    susceptible[infected] <- FALSE
+    days_left[infected] <- t_I
+  }
+  
+  tibble(
+    final_size = mean(!susceptible),
+    duration = day
+  )
+}
+```
+
+```{r}
+set.seed(42)
+
+# 500 epidemics for each definition of contact, one row per epidemic
+contact_outcomes <- imap_dfr(contagion_matrices, function(contagion, name) {
+  map_dfr(1:500, function(i) simulate_sir(contagion, t_I)) |>
+    mutate(definition = name)
+}) |>
+  # keep ordering of the definitions
+  mutate(definition = factor(definition, levels = names(contagion_matrices)))
+```
+
+```{r, fig.width=7, fig.height=5}
+contact_outcomes |>
+  ggplot(aes(x = final_size)) +
+  geom_histogram(binwidth = 0.05, boundary = 0, fill = "firebrick") +
+  facet_wrap(~ definition) +
+  labs(
+    x = "Share of students infected during the epidemic",
+    y = "Number of simulations",
+    title = "Final size of the epidemic for each definition of contact",
+    subtitle = "500 simulations per definition"
+  ) +
+  theme_minimal()
+```
+
+As before, we describe the large outbreaks, which reach at least 10% of the students. The duration is now measured in days.
+
+```{r}
+contact_outcomes |>
+  group_by(definition) |>
+  summarise(
+    share_large = mean(final_size >= 0.1),
+    median_size = median(final_size[final_size >= 0.1]),
+    median_duration = median(duration[final_size >= 0.1])
+  )
+```
+
+
+The stricter the definition of contact, the smaller, slower and more uncertain the epidemic. Moving from all recorded contacts to half a meter, large epidemics from 95% to 81% of simulations, infected students from 95% to 83%, and duration nearly doubles, from 22 to 40 days. Weighting contacts by intensity lowers these shares further, to 72% and 71%, and extends duration to 51 days. This is because contacts are very unevenly distributed, with the few students who have strong ties belonging to the same communities. Treating all contacts alike, as the earlier `sir()` simulations did, therefore overestimates the epidemic, although with every definition most simulations still reach the majority of students.
+
+
+## Conclusions on RQ4
+
+The definition of social tie determines whether a process spreads: with identical parameters, contagion reaches almost all students on the physical and Facebook networks but almost always dies out on calls and SMS. Each layer has its own threshold, well captured by the degree-based critical value: very low for Bluetooth, low for Facebook and high for calls and SMS, where network fragmentation also limits spreading. Even within a single layer, closer and intensity-weighted contacts produce smaller, slower and more uncertain epidemics. In the next question (RQ5), we try to stop the epidemic on the physical network by choosing which students to immunize.
 
 
 

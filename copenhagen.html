@@ -12,7 +12,7 @@
 
 <meta name="author" content="Filippo Pilutti" />
 
-<meta name="date" content="2026-12-23" />
+<meta name="date" content="2026-12-27" />
 
 <title>Copenhagen Networks Study</title>
 
@@ -145,7 +145,7 @@ pointer-events: auto;
 <header>
 <h1 class="title toc-ignore">Copenhagen Networks Study</h1>
 <h3 class="author">Filippo Pilutti</h3>
-<h3 class="date">2026-12-23</h3>
+<h3 class="date">2026-12-27</h3>
 </header>
 
 <hr>
@@ -250,6 +250,9 @@ network effect</a></li>
 <li><a href="#simulation" id="toc-simulation">Simulation</a></li>
 </ul></li>
 <li><a href="#role-of-the-infection-rate" id="toc-role-of-the-infection-rate">Role of the infection rate</a></li>
+<li><a href="#definition-of-close-contact" id="toc-definition-of-close-contact">Definition of close
+contact</a></li>
+<li><a href="#conclusions-on-rq4" id="toc-conclusions-on-rq4">Conclusions on RQ4</a></li>
 </ul></li>
 <li><a href="#references" id="toc-references">References</a></li>
 </ul>
@@ -358,7 +361,7 @@ different kind of infection: a respiratory disease spreads through
 physical proximity, while news and rumours spread through calls, text
 messages and online social networks. We simulate SIR processes on each
 layer and compare how far and how fast they spread, how the outcome
-relates to the network structure, and whther the students who spread a
+relates to the network structure, and whether the students who spread a
 disease the most are also those who spread information the most. For the
 disease, we also test how sensitive the results are to the definition of
 a close contact.</p>
@@ -3243,6 +3246,159 @@ components, from which the process cannot spread. The takeaway is that a
 piece of news can reach many students on Facebook even if it is not very
 contagious, whereas over phone calls it must be shared with almost
 certainty at every contact, and even then, it cannot reach everyone.</p>
+</div>
+<div id="definition-of-close-contact" class="section level2">
+<h2>Definition of close contact</h2>
+<p>We investigate the results of the disease depending on the definition
+of a contact, or its ability to spread between people. We compare four
+different levels:</p>
+<ul>
+<li><strong>all detections</strong>, up to about 10 meters, which is the
+limit of the Bluetooth detection;</li>
+<li><strong>within 1 meter</strong>, the close contact definition used
+in the previous analysis;</li>
+<li><strong>within half a meter</strong>, the network used so far for
+the disease;</li>
+<li><strong>within half a meter, weighted</strong>, which is the same
+network, but pairs who were detected together more often are more likely
+to infect each other.</li>
+</ul>
+<p>The built-in <code>sir()</code> function ignores the weights, so we
+implement our own SIR model: time is discrete, an infectious student has
+a probability <span class="math inline">\(p\)</span> of infecting each
+susceptible neighbor at every step, and is removed after <span class="math inline">\(t_I\)</span> steps. One step is a day.</p>
+<p>For our disease, we consider an infection of 7 days and a probability
+of contagion of 0.02 for every interaction, which for us is a single
+scan. A pair with <span class="math inline">\(w\)</span> scans in one
+day has <span class="math inline">\(w\)</span> chances to transmit the
+disease. The daily probability of contagion is then:</p>
+<p><span class="math display">\[p = 1 - (1 - 0.02)^w\]</span></p>
+<div class="sourceCode" id="cb154"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb154-1"><a href="#cb154-1" tabindex="-1"></a><span class="co"># disease parameters</span></span>
+<span id="cb154-2"><a href="#cb154-2" tabindex="-1"></a>scan_probability <span class="ot">&lt;-</span> <span class="fl">0.02</span></span>
+<span id="cb154-3"><a href="#cb154-3" tabindex="-1"></a>t_I <span class="ot">&lt;-</span> <span class="dv">7</span></span>
+<span id="cb154-4"><a href="#cb154-4" tabindex="-1"></a></span>
+<span id="cb154-5"><a href="#cb154-5" tabindex="-1"></a><span class="co"># number of scans for each pair of students</span></span>
+<span id="cb154-6"><a href="#cb154-6" tabindex="-1"></a>scans <span class="ot">&lt;-</span> <span class="fu">as_adjacency_matrix</span>(bt_disease_graph, <span class="at">attr =</span> <span class="st">&quot;weight&quot;</span>, <span class="at">sparse =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb154-7"><a href="#cb154-7" tabindex="-1"></a><span class="co"># mean number of scans in one day (28 total days)</span></span>
+<span id="cb154-8"><a href="#cb154-8" tabindex="-1"></a>daily_scans <span class="ot">&lt;-</span> scans <span class="sc">/</span> <span class="dv">28</span></span>
+<span id="cb154-9"><a href="#cb154-9" tabindex="-1"></a></span>
+<span id="cb154-10"><a href="#cb154-10" tabindex="-1"></a><span class="co"># daily probability of contagion of each pair</span></span>
+<span id="cb154-11"><a href="#cb154-11" tabindex="-1"></a>contagion_weighted <span class="ot">&lt;-</span> <span class="dv">1</span> <span class="sc">-</span> (<span class="dv">1</span> <span class="sc">-</span> scan_probability)<span class="sc">^</span>daily_scans</span>
+<span id="cb154-12"><a href="#cb154-12" tabindex="-1"></a></span>
+<span id="cb154-13"><a href="#cb154-13" tabindex="-1"></a><span class="co"># mean contagion probability over the pairs who met</span></span>
+<span id="cb154-14"><a href="#cb154-14" tabindex="-1"></a>mean_contagion <span class="ot">&lt;-</span> <span class="fu">mean</span>(contagion_weighted[scans <span class="sc">&gt;</span> <span class="dv">0</span>])</span>
+<span id="cb154-15"><a href="#cb154-15" tabindex="-1"></a>mean_contagion</span></code></pre></div>
+<pre><code>## [1] 0.009801629</code></pre>
+<p>In the networks without weights, every edge has this same mean
+probability. In this way the two networks within half a meter have the
+same average contagiousness, and differ only in how it is distributed
+among the pairs.</p>
+<div class="sourceCode" id="cb156"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb156-1"><a href="#cb156-1" tabindex="-1"></a>contagion_matrices <span class="ot">&lt;-</span> <span class="fu">list</span>(</span>
+<span id="cb156-2"><a href="#cb156-2" tabindex="-1"></a>  <span class="st">&quot;all detections&quot;</span> <span class="ot">=</span></span>
+<span id="cb156-3"><a href="#cb156-3" tabindex="-1"></a>    mean_contagion <span class="sc">*</span> <span class="fu">as_adjacency_matrix</span>(bt_all_graph, <span class="at">sparse =</span> <span class="cn">FALSE</span>),</span>
+<span id="cb156-4"><a href="#cb156-4" tabindex="-1"></a>  <span class="st">&quot;within 1m&quot;</span> <span class="ot">=</span></span>
+<span id="cb156-5"><a href="#cb156-5" tabindex="-1"></a>    mean_contagion <span class="sc">*</span> <span class="fu">as_adjacency_matrix</span>(bt_graph, <span class="at">sparse =</span> <span class="cn">FALSE</span>),</span>
+<span id="cb156-6"><a href="#cb156-6" tabindex="-1"></a>  <span class="st">&quot;within 0.5m&quot;</span> <span class="ot">=</span> </span>
+<span id="cb156-7"><a href="#cb156-7" tabindex="-1"></a>    mean_contagion <span class="sc">*</span> <span class="fu">as_adjacency_matrix</span>(bt_disease_graph, <span class="at">sparse =</span> <span class="cn">FALSE</span>),</span>
+<span id="cb156-8"><a href="#cb156-8" tabindex="-1"></a>  <span class="st">&quot;within 0.5m, weighted&quot;</span> <span class="ot">=</span> contagion_weighted</span>
+<span id="cb156-9"><a href="#cb156-9" tabindex="-1"></a>)</span></code></pre></div>
+<div class="sourceCode" id="cb157"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb157-1"><a href="#cb157-1" tabindex="-1"></a><span class="co"># Simulate one epidemic, with steps of one day</span></span>
+<span id="cb157-2"><a href="#cb157-2" tabindex="-1"></a>simulate_sir <span class="ot">&lt;-</span> <span class="cf">function</span>(contagion, t_I) {</span>
+<span id="cb157-3"><a href="#cb157-3" tabindex="-1"></a>  n <span class="ot">&lt;-</span> <span class="fu">nrow</span>(contagion)</span>
+<span id="cb157-4"><a href="#cb157-4" tabindex="-1"></a>  </span>
+<span id="cb157-5"><a href="#cb157-5" tabindex="-1"></a>  <span class="co"># at the beginning everyone is susceptible</span></span>
+<span id="cb157-6"><a href="#cb157-6" tabindex="-1"></a>  <span class="co"># only one random student is infectious</span></span>
+<span id="cb157-7"><a href="#cb157-7" tabindex="-1"></a>  susceptible <span class="ot">&lt;-</span> <span class="fu">rep</span>(<span class="cn">TRUE</span>, n)</span>
+<span id="cb157-8"><a href="#cb157-8" tabindex="-1"></a>  days_left <span class="ot">&lt;-</span> <span class="fu">rep</span>(<span class="dv">0</span>, n)</span>
+<span id="cb157-9"><a href="#cb157-9" tabindex="-1"></a>  first <span class="ot">&lt;-</span> <span class="fu">sample</span>(n, <span class="dv">1</span>)</span>
+<span id="cb157-10"><a href="#cb157-10" tabindex="-1"></a>  susceptible[first] <span class="ot">&lt;-</span> <span class="cn">FALSE</span></span>
+<span id="cb157-11"><a href="#cb157-11" tabindex="-1"></a>  days_left[first] <span class="ot">&lt;-</span> t_I</span>
+<span id="cb157-12"><a href="#cb157-12" tabindex="-1"></a>  day <span class="ot">&lt;-</span> <span class="dv">0</span></span>
+<span id="cb157-13"><a href="#cb157-13" tabindex="-1"></a>  </span>
+<span id="cb157-14"><a href="#cb157-14" tabindex="-1"></a>  <span class="co"># goes on as long as someone is infectious</span></span>
+<span id="cb157-15"><a href="#cb157-15" tabindex="-1"></a>  <span class="cf">while</span> (<span class="fu">any</span>(days_left <span class="sc">&gt;</span> <span class="dv">0</span>)) {</span>
+<span id="cb157-16"><a href="#cb157-16" tabindex="-1"></a>    sources <span class="ot">&lt;-</span> <span class="fu">which</span>(days_left <span class="sc">&gt;</span> <span class="dv">0</span>)</span>
+<span id="cb157-17"><a href="#cb157-17" tabindex="-1"></a>    targets <span class="ot">&lt;-</span> <span class="fu">which</span>(susceptible)</span>
+<span id="cb157-18"><a href="#cb157-18" tabindex="-1"></a>    </span>
+<span id="cb157-19"><a href="#cb157-19" tabindex="-1"></a>    <span class="co"># every infectious student tries to infect every susceptible one:</span></span>
+<span id="cb157-20"><a href="#cb157-20" tabindex="-1"></a>    <span class="co"># one row per susceptible student, one column per infectious student</span></span>
+<span id="cb157-21"><a href="#cb157-21" tabindex="-1"></a>    probabilities <span class="ot">&lt;-</span> contagion[targets, sources, drop <span class="ot">=</span> <span class="cn">FALSE</span>]</span>
+<span id="cb157-22"><a href="#cb157-22" tabindex="-1"></a>    success <span class="ot">&lt;-</span> <span class="fu">runif</span>(<span class="fu">length</span>(probabilities)) <span class="sc">&lt;</span> probabilities</span>
+<span id="cb157-23"><a href="#cb157-23" tabindex="-1"></a>    infected <span class="ot">&lt;-</span> targets[<span class="fu">rowSums</span>(success) <span class="sc">&gt;</span> <span class="dv">0</span>]</span>
+<span id="cb157-24"><a href="#cb157-24" tabindex="-1"></a>    </span>
+<span id="cb157-25"><a href="#cb157-25" tabindex="-1"></a>    <span class="co"># one day passes</span></span>
+<span id="cb157-26"><a href="#cb157-26" tabindex="-1"></a>    day <span class="ot">&lt;-</span> day <span class="sc">+</span> <span class="dv">1</span></span>
+<span id="cb157-27"><a href="#cb157-27" tabindex="-1"></a>    days_left[sources] <span class="ot">&lt;-</span> days_left[sources] <span class="sc">-</span> <span class="dv">1</span></span>
+<span id="cb157-28"><a href="#cb157-28" tabindex="-1"></a>    susceptible[infected] <span class="ot">&lt;-</span> <span class="cn">FALSE</span></span>
+<span id="cb157-29"><a href="#cb157-29" tabindex="-1"></a>    days_left[infected] <span class="ot">&lt;-</span> t_I</span>
+<span id="cb157-30"><a href="#cb157-30" tabindex="-1"></a>  }</span>
+<span id="cb157-31"><a href="#cb157-31" tabindex="-1"></a>  </span>
+<span id="cb157-32"><a href="#cb157-32" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
+<span id="cb157-33"><a href="#cb157-33" tabindex="-1"></a>    <span class="at">final_size =</span> <span class="fu">mean</span>(<span class="sc">!</span>susceptible),</span>
+<span id="cb157-34"><a href="#cb157-34" tabindex="-1"></a>    <span class="at">duration =</span> day</span>
+<span id="cb157-35"><a href="#cb157-35" tabindex="-1"></a>  )</span>
+<span id="cb157-36"><a href="#cb157-36" tabindex="-1"></a>}</span></code></pre></div>
+<div class="sourceCode" id="cb158"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb158-1"><a href="#cb158-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb158-2"><a href="#cb158-2" tabindex="-1"></a></span>
+<span id="cb158-3"><a href="#cb158-3" tabindex="-1"></a><span class="co"># 500 epidemics for each definition of contact, one row per epidemic</span></span>
+<span id="cb158-4"><a href="#cb158-4" tabindex="-1"></a>contact_outcomes <span class="ot">&lt;-</span> <span class="fu">imap_dfr</span>(contagion_matrices, <span class="cf">function</span>(contagion, name) {</span>
+<span id="cb158-5"><a href="#cb158-5" tabindex="-1"></a>  <span class="fu">map_dfr</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">500</span>, <span class="cf">function</span>(i) <span class="fu">simulate_sir</span>(contagion, t_I)) <span class="sc">|&gt;</span></span>
+<span id="cb158-6"><a href="#cb158-6" tabindex="-1"></a>    <span class="fu">mutate</span>(<span class="at">definition =</span> name)</span>
+<span id="cb158-7"><a href="#cb158-7" tabindex="-1"></a>}) <span class="sc">|&gt;</span></span>
+<span id="cb158-8"><a href="#cb158-8" tabindex="-1"></a>  <span class="co"># keep ordering of the definitions</span></span>
+<span id="cb158-9"><a href="#cb158-9" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">definition =</span> <span class="fu">factor</span>(definition, <span class="at">levels =</span> <span class="fu">names</span>(contagion_matrices)))</span></code></pre></div>
+<div class="sourceCode" id="cb159"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb159-1"><a href="#cb159-1" tabindex="-1"></a>contact_outcomes <span class="sc">|&gt;</span></span>
+<span id="cb159-2"><a href="#cb159-2" tabindex="-1"></a>  <span class="fu">ggplot</span>(<span class="fu">aes</span>(<span class="at">x =</span> final_size)) <span class="sc">+</span></span>
+<span id="cb159-3"><a href="#cb159-3" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">binwidth =</span> <span class="fl">0.05</span>, <span class="at">boundary =</span> <span class="dv">0</span>, <span class="at">fill =</span> <span class="st">&quot;firebrick&quot;</span>) <span class="sc">+</span></span>
+<span id="cb159-4"><a href="#cb159-4" tabindex="-1"></a>  <span class="fu">facet_wrap</span>(<span class="sc">~</span> definition) <span class="sc">+</span></span>
+<span id="cb159-5"><a href="#cb159-5" tabindex="-1"></a>  <span class="fu">labs</span>(</span>
+<span id="cb159-6"><a href="#cb159-6" tabindex="-1"></a>    <span class="at">x =</span> <span class="st">&quot;Share of students infected during the epidemic&quot;</span>,</span>
+<span id="cb159-7"><a href="#cb159-7" tabindex="-1"></a>    <span class="at">y =</span> <span class="st">&quot;Number of simulations&quot;</span>,</span>
+<span id="cb159-8"><a href="#cb159-8" tabindex="-1"></a>    <span class="at">title =</span> <span class="st">&quot;Final size of the epidemic for each definition of contact&quot;</span>,</span>
+<span id="cb159-9"><a href="#cb159-9" tabindex="-1"></a>    <span class="at">subtitle =</span> <span class="st">&quot;500 simulations per definition&quot;</span></span>
+<span id="cb159-10"><a href="#cb159-10" tabindex="-1"></a>  ) <span class="sc">+</span></span>
+<span id="cb159-11"><a href="#cb159-11" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div>
+<p><img role="img" aria-label src="data:image/png;base64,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" alt style="display: block; margin: auto;" /></p>
+<p>As before, we describe the large outbreaks, which reach at least 10%
+of the students. The duration is now measured in days.</p>
+<div class="sourceCode" id="cb160"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb160-1"><a href="#cb160-1" tabindex="-1"></a>contact_outcomes <span class="sc">|&gt;</span></span>
+<span id="cb160-2"><a href="#cb160-2" tabindex="-1"></a>  <span class="fu">group_by</span>(definition) <span class="sc">|&gt;</span></span>
+<span id="cb160-3"><a href="#cb160-3" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
+<span id="cb160-4"><a href="#cb160-4" tabindex="-1"></a>    <span class="at">share_large =</span> <span class="fu">mean</span>(final_size <span class="sc">&gt;=</span> <span class="fl">0.1</span>),</span>
+<span id="cb160-5"><a href="#cb160-5" tabindex="-1"></a>    <span class="at">median_size =</span> <span class="fu">median</span>(final_size[final_size <span class="sc">&gt;=</span> <span class="fl">0.1</span>]),</span>
+<span id="cb160-6"><a href="#cb160-6" tabindex="-1"></a>    <span class="at">median_duration =</span> <span class="fu">median</span>(duration[final_size <span class="sc">&gt;=</span> <span class="fl">0.1</span>])</span>
+<span id="cb160-7"><a href="#cb160-7" tabindex="-1"></a>  )</span></code></pre></div>
+<pre><code>## # A tibble: 4 × 4
+##   definition            share_large median_size median_duration
+##   &lt;fct&gt;                       &lt;dbl&gt;       &lt;dbl&gt;           &lt;dbl&gt;
+## 1 all detections              0.954       0.952              22
+## 2 within 1m                   0.914       0.905              32
+## 3 within 0.5m                 0.814       0.834              40
+## 4 within 0.5m, weighted       0.72        0.718              51</code></pre>
+<p>The stricter the definition of contact, the smaller, slower and more
+uncertain the epidemic. Moving from all recorded contacts to half a
+meter, large epidemics from 95% to 81% of simulations, infected students
+from 95% to 83%, and duration nearly doubles, from 22 to 40 days.
+Weighting contacts by intensity lowers these shares further, to 72% and
+71%, and extends duration to 51 days. This is because contacts are very
+unevenly distributed, with the few students who have strong ties
+belonging to the same communities. Treating all contacts alike, as the
+earlier <code>sir()</code> simulations did, therefore overestimates the
+epidemic, although with every definition most simulations still reach
+the majority of students.</p>
+</div>
+<div id="conclusions-on-rq4" class="section level2">
+<h2>Conclusions on RQ4</h2>
+<p>The definition of social tie determines whether a process spreads:
+with identical parameters, contagion reaches almost all students on the
+physical and Facebook networks but almost always dies out on calls and
+SMS. Each layer has its own threshold, well captured by the degree-based
+critical value: very low for Bluetooth, low for Facebook and high for
+calls and SMS, where network fragmentation also limits spreading. Even
+within a single layer, closer and intensity-weighted contacts produce
+smaller, slower and more uncertain epidemics. In the next question
+(RQ5), we try to stop the epidemic on the physical network by choosing
+which students to immunize.</p>
 </div>
 </div>
 <div id="references" class="section level1">
