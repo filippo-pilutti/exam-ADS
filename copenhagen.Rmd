@@ -75,6 +75,8 @@ library(tidygraph)
 library(ggraph)
 library(corrplot)
 library(modelr)
+
+show_table <- function(df, digits = 3) knitr::kable(df, digits = digits)
 ```
 
 ## Nodes
@@ -413,6 +415,25 @@ sms_graph <- build_layer_network(sms_edges, directed = TRUE)
 fb_graph <- build_layer_network(fb_edges, directed = FALSE)
 
 bt_graph
+
+
+
+
+
+# undirected version of a network: one edge per pair, with the sum of the weights
+make_undirected <- function(g) {
+  if (is_directed(g)) {
+    g <- as_undirected(g, mode = "collapse", edge.attr.comb = list(weight = "sum"))
+  }
+  g
+}
+
+layer_graphs <- list(
+  "bt" = bt_graph, "calls" = calls_graph, "sms" = sms_graph, "fb" = fb_graph
+)
+
+# the same networks, all undirected
+undirected_graphs <- map(layer_graphs, make_undirected)
 ```
 
 ## First comparison of the networks
@@ -2372,6 +2393,7 @@ simulate_sir <- function(contagion, t_I) {
   }
   
   tibble(
+    infected = sum(!susceptible),
     final_size = mean(!susceptible),
     duration = day
   )
@@ -2423,6 +2445,316 @@ The stricter the definition of contact, the smaller, slower and more uncertain t
 ## Conclusions on RQ4
 
 The definition of social tie determines whether a process spreads: with identical parameters, contagion reaches almost all students on the physical and Facebook networks but almost always dies out on calls and SMS. Each layer has its own threshold, well captured by the degree-based critical value: very low for Bluetooth, low for Facebook and high for calls and SMS, where network fragmentation also limits spreading. Even within a single layer, closer and intensity-weighted contacts produce smaller, slower and more uncertain epidemics. In the next question (RQ5), we try to stop the epidemic on the physical network by choosing which students to immunize.
+
+
+<!-- ----------------------------------------------------------------------- -->
+
+# RQ5 - Containment
+
+> Which students should be immunized to contain an epidemic, and can phone or online data identify them?
+
+How should we choose the vaccination strategy, considering a limited number of doses? We work on the physical network used for the disease, in three steps:
+
+1. **percolation**: how many students must be immunized in order to break the endemic?
+2. **immunization**: how does each strategy change the size of the epidemic?
+3. **immunization without proximity data**: can we develop an effective immunization strategy without knowing the physical network?
+
+
+## Percolation
+
+**Percolation** is the process of removing nodes and their edges from a network. If the giant component breaks into smaller parts, the disease will not be able to reach many students. We use as a benchmark the **random** removal of nodes, and compare it with the removal of the most central ones by **degree**, **betweenness** and **PageRank**.
+
+```{r}
+# Percolation function
+# remove nodes and compute size of the giant component
+# g: graph to percolate
+# size: nodes to remove
+# d: order of importance of nodes to be removed
+percolate <- function(g, size, d) {
+  giant <- max(components(g)$csize)
+  rmv <- order(d, decreasing = TRUE)[1:size]
+  for (i in 1:size) {
+    giant[i + 1] <- max(components(delete_vertices(g, rmv[1:i]))$csize)
+  }
+  giant
+}
+
+# define colors for strategies
+strategy_colors <- c(
+  random = "saddlebrown", degree = "firebrick", betweenness = "steelblue",
+  pagerank = "orange", strength = "purple", acquaintance = "black",
+  calls = "forestgreen", sms = "turquoise", facebook = "royalblue"
+)
+
+n_students <- vcount(bt_disease_graph)
+size <- n_students - 1
+
+set.seed(42)
+
+# size of the giant component after each removal
+percolation <- tibble(
+  immunized = 0:size,
+  random = percolate(bt_disease_graph, size, sample(n_students)),
+  degree = percolate(bt_disease_graph, size, degree(bt_disease_graph)),
+  betweenness = percolate(bt_disease_graph, size, betweenness(bt_disease_graph, weights = NA)),
+  pagerank = percolate(bt_disease_graph, size, page_rank(bt_disease_graph, weights = NA)$vector)
+)
+```
+
+```{r, fig.width=8, fig.height=4.5}
+percolation |>
+  pivot_longer(-immunized, names_to = "strategy", values_to = "giant") |>
+  ggplot(aes(x = immunized / n_students, y = giant / n_students, color = strategy)) +
+  geom_abline(intercept = 1, slope = -1, linetype = "dashed", color = "grey40") +
+  geom_line(linewidth = 0.8) +
+  scale_color_manual(values = strategy_colors) +
+  labs(
+    x = "Share of immunized students",
+    y = "Share of students in the giant component",
+    color = "Strategy",
+    title = "Percolation on the physical network",
+    subtitle = "Dashed line: all the remaining students are still connected"
+  )
+```
+
+
+The giant component shrinks also just because we are removing students from the network. We compute the share of the **remaining** students who are still in the giant component, to see whether the network really breaks apart.
+
+```{r}
+percolation |>
+  filter(immunized %in% round(c(0.1, 0.3, 0.5, 0.7, 0.8) * n_students)) |>
+  mutate(
+    across(-immunized, function(x) x / (n_students - immunized)),
+    imm_share = scales::percent(immunized / n_students, accuracy = 1)
+    ) |>
+  relocate(imm_share) |>
+  show_table(digits = 2)
+```
+
+
+The physical network is very **hard to break**. After immunizing half the students, at least 93% of the remaining ones are still connected, whatever the strategy: the curves almost follow the dashed line. The network starts to break apart only when about 70% of the students are immunized.
+
+The most effective strategy is **betweenness**, which removes bridges first: with 80% of immunized students, only 5% of the remaining ones are in the giant component, against 51% for the degree, 38% for pagerank and 96% for the random choice. The reason for this is the density: with about 45 contacts for each students, there is almost always an alternative path. To increase the effectiveness of the immunization, we should pair vaccination with other **strategies aimed at reducing the density** of the network, such as social distancing and curfews.
+
+
+
+## Immunization
+
+The giant component only tells us who the disease **could** reach, not who it **will** reach. To evaluate a more realistic strategy we have to simulate the epidemic. We use our SIR model with the weighted contagion, the most realistic version analyzed in RQ4, and remove the immunized students from the matrix of the probabilities.
+
+To the previous strategies we then add the **strength**, or weighted degree, which is the total numbers of scans of a student. The strength measures how much time a student spends with others.
+
+For each strategy and number of doses we run 500 epidemics.
+
+```{r}
+scores <- list(
+  degree = degree(bt_disease_graph),
+  betweenness = betweenness(bt_disease_graph, weights = NA),
+  pagerank = page_rank(bt_disease_graph, weights = NA)$vector,
+  strength = strength(bt_disease_graph)
+)
+
+# choose who to vaccinate
+choose_immunized <- function(strategy, doses) {
+  if (strategy == "random") {
+    return(sample(n_students, doses))
+  }
+  if (strategy == "acquaintance") {
+    return(choose_acquaintances(doses))
+  }
+  # ties in random order
+  order(scores[[strategy]], runif(n_students), decreasing = TRUE)[1:doses]
+}
+
+simulate_immunization <- function(strategy, share, simulations = 500) {
+  doses <- round(share * n_students)
+  infected <- map_dbl(1:simulations, function(i) {
+    immunized <- choose_immunized(strategy, doses)
+    simulate_sir(contagion_weighted[-immunized, -immunized], t_I)$infected
+  })
+  tibble(
+    strategy = strategy,
+    doses = share,
+    mean_size = mean(infected / n_students),
+    share_large = mean(infected / n_students >= 0.1)
+  )
+}
+```
+
+```{r}
+dose_shares <- c(0.05, 0.1, 0.2, 0.3, 0.5)
+
+set.seed(42)
+
+immunization <- expand_grid(
+  strategy = c("random", "degree", "betweenness", "pagerank", "strength"),
+  share = dose_shares
+) |>
+  pmap_dfr(simulate_immunization)
+
+# without vaccine: weighted epidemics as in RQ4
+no_vaccine <- contact_outcomes |>
+  filter(definition == "within 0.5m, weighted") |>
+  summarise(
+    doses = 0,
+    mean_size = mean(final_size),
+    share_large = mean(final_size >= 0.1)
+  )
+show_table(no_vaccine)
+```
+
+
+The dashed line shows what we would observe if each dose protected only the person who receives it: the distance from this line is the **indirect protection** given to the others.
+
+```{r, fig.width=8, fig.height=4.5}
+plot_immunization <- function(results, title) {
+  # every curve starts from the epidemics without vaccination
+  start <- expand_grid(
+    strategy = unique(results$strategy),
+    no_vaccine
+  )
+  
+  bind_rows(start, results) |>
+    ggplot(aes(x = doses, y = mean_size, color = strategy)) +
+    geom_abline(
+      intercept = no_vaccine$mean_size,
+      slope = -no_vaccine$mean_size,
+      linetype = "dashed",
+      color = "grey40"
+    ) +
+    geom_line(linewidth = 0.8) +
+    geom_point(size = 2) +
+    scale_color_manual(values = strategy_colors) +
+    scale_x_continuous(labels = scales::percent) +
+    scale_y_continuous(labels = scales::percent) +
+    labs(
+      x = "Immunized students",
+      y = "Mean share of infected students",
+      color = "Strategy",
+      title = title,
+      subtitle = "Mean of 500 simulations. Dashed line: no indirect protection"
+    )
+}
+
+plot_immunization(immunization, "Immunization of the physical network")
+```
+
+```{r}
+# mean share of infected students
+immunization |>
+  select(-share_large) |>
+  pivot_wider(names_from = strategy, values_from = mean_size) |>
+  show_table()
+
+# share of large epidemics
+immunization |>
+  select(-mean_size) |>
+  pivot_wider(names_from = strategy, values_from = share_large) |>
+  show_table()
+```
+
+Immunization **works better** than percolation suggests. With vaccines given to 20% of the students with the highest degree, the mean share of infected students falls from 52% to 4%; with 30% there are no more large epidemics. Yet with 30% of immunized students the network is still practically all connected. The disease does not need a disconnected network to stop spreading: it is enough that each infected student infects, on average, less than one other student ($R_0 < 1$).
+
+The choice of the students to immunize **matters**. With random choices, 20% of doses still leave 28% of the students infected, and we have a large epidemic in more than half of the simulations. Even so, random choice still does better than the dashed line (no vaccination): every immunized student also protects others.
+
+We see that the simplest measure, **degree**, is enough, and gets the best result. The betweenness, the best strategy for percolation, is here less effective at the 20% mark. The strength does not improve on the degree, probably because in this case, a high strength often comes from many scans within the same few people, while a high degree translates to many different people to potentially infect.
+
+
+
+
+## Immunization without proximity data
+
+In real-world scenarios, it's basically impossible to have a complete physical contacts network representation. We test two kinds of alternatives, to evaluate whether we could effectively stop the epidemic without knowing any physical contacts data:
+
+* **other layers**: we immunize the students with the highest degree in calls, text messages and Facebook. Students not appearing in a layer will have a degree of 0;
+* **acquaintance immunization**: we choose a student at random, ask them to name one contact, and immunize that contact. It needs no additional data, and it exploits the **friendship paradox**: on average, your friends have more friends than you do.
+
+```{r}
+# contacts of every student
+contacts_list <- map(as_adj_list(bt_disease_graph), as.integer)
+
+# random students name of their contacts at random, until no more doses
+choose_acquaintances <- function(doses) {
+  immunized <- c()
+  while (length(immunized) < doses) {
+    contacts <- contacts_list[[sample(n_students, 1)]]
+    named <- contacts[sample(length(contacts), 1)]
+    immunized <- union(immunized, named)
+  }
+  immunized
+}
+
+# degree in other layer, 0 for non-present students
+layer_degree <- function(layer_name) {
+  d <- degree(undirected_graphs[[layer_name]])[V(bt_disease_graph)$name]
+  replace_na(d, 0)
+}
+
+scores$calls <- layer_degree("calls")
+scores$sms <- layer_degree("sms")
+scores$facebook <- layer_degree("fb")
+```
+
+Who do we reach with 10% of the doses? For each strategy we compute the mean number of physical contacts and of scans of the chosen students, and how many of them are also among the 10% with the highest physical degree.
+
+```{r}
+set.seed(42)
+
+doses <- round(0.1 * n_students)
+physical_degree <- degree(bt_disease_graph)
+top_students <- choose_immunized("degree", doses)
+
+strategies <- c("random", "acquaintance", "calls", "sms", "facebook", "degree")
+
+map_dfr(strategies, function(strategy) {
+  # average over 100 choices, since some strategies are random
+  map_dfr(1:100, function(i) {
+    chosen <- choose_immunized(strategy, doses)
+    tibble(
+      strategy = strategy,
+      mean_contacts = mean(physical_degree[chosen]),
+      mean_scans = mean(scores$strength[chosen]),
+      among_top_10 = mean(chosen %in% top_students)
+    )
+  })
+}) |>
+  group_by(strategy) |>
+  summarise(across(everything(), mean)) |>
+  arrange(mean_contacts) |>
+  show_table(digits = 2)
+```
+
+
+```{r}
+set.seed(42)
+
+alternatives <- expand_grid(
+  strategy = c("acquaintance", "calls", "sms", "facebook"),
+  share = dose_shares
+) |>
+  pmap_dfr(simulate_immunization) |>
+  bind_rows(filter(immunization, strategy %in% c("random", "degree")))
+```
+
+```{r, fig.width=8, fig.height=4.5}
+alternatives |>
+  mutate(strategy = factor(strategy, levels = strategies)) |>
+  plot_immunization("Immunization withouth physical proximity data")
+```
+```{r}
+# mean share of infected students
+alternatives |>
+  select(-share_large) |>
+  pivot_wider(names_from = strategy, values_from = mean_size) |>
+  show_table()
+
+# share of large epidemics
+alternatives |>
+  select(-mean_size) |>
+  pivot_wider(names_from = strategy, values_from = share_large) |>
+  show_table()
+```
+
 
 
 

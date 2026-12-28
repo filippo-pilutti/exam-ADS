@@ -12,7 +12,7 @@
 
 <meta name="author" content="Filippo Pilutti" />
 
-<meta name="date" content="2026-12-27" />
+<meta name="date" content="2026-12-28" />
 
 <title>Copenhagen Networks Study</title>
 
@@ -145,7 +145,7 @@ pointer-events: auto;
 <header>
 <h1 class="title toc-ignore">Copenhagen Networks Study</h1>
 <h3 class="author">Filippo Pilutti</h3>
-<h3 class="date">2026-12-27</h3>
+<h3 class="date">2026-12-28</h3>
 </header>
 
 <hr>
@@ -253,6 +253,12 @@ network effect</a></li>
 <li><a href="#definition-of-close-contact" id="toc-definition-of-close-contact">Definition of close
 contact</a></li>
 <li><a href="#conclusions-on-rq4" id="toc-conclusions-on-rq4">Conclusions on RQ4</a></li>
+</ul></li>
+<li><a href="#rq5---containment" id="toc-rq5---containment">RQ5 -
+Containment</a>
+<ul>
+<li><a href="#percolation" id="toc-percolation">Percolation</a></li>
+<li><a href="#immunization" id="toc-immunization">Immunization</a></li>
 </ul></li>
 <li><a href="#references" id="toc-references">References</a></li>
 </ul>
@@ -388,7 +394,9 @@ share the same structure.</p>
 <span id="cb1-5"><a href="#cb1-5" tabindex="-1"></a><span class="fu">library</span>(tidygraph)</span>
 <span id="cb1-6"><a href="#cb1-6" tabindex="-1"></a><span class="fu">library</span>(ggraph)</span>
 <span id="cb1-7"><a href="#cb1-7" tabindex="-1"></a><span class="fu">library</span>(corrplot)</span>
-<span id="cb1-8"><a href="#cb1-8" tabindex="-1"></a><span class="fu">library</span>(modelr)</span></code></pre></div>
+<span id="cb1-8"><a href="#cb1-8" tabindex="-1"></a><span class="fu">library</span>(modelr)</span>
+<span id="cb1-9"><a href="#cb1-9" tabindex="-1"></a></span>
+<span id="cb1-10"><a href="#cb1-10" tabindex="-1"></a>show_table <span class="ot">&lt;-</span> <span class="cf">function</span>(df, <span class="at">digits =</span> <span class="dv">3</span>) knitr<span class="sc">::</span><span class="fu">kable</span>(df, <span class="at">digits =</span> digits)</span></code></pre></div>
 </div>
 <div id="nodes" class="section level2">
 <h2>Nodes</h2>
@@ -3334,10 +3342,11 @@ among the pairs.</p>
 <span id="cb157-30"><a href="#cb157-30" tabindex="-1"></a>  }</span>
 <span id="cb157-31"><a href="#cb157-31" tabindex="-1"></a>  </span>
 <span id="cb157-32"><a href="#cb157-32" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
-<span id="cb157-33"><a href="#cb157-33" tabindex="-1"></a>    <span class="at">final_size =</span> <span class="fu">mean</span>(<span class="sc">!</span>susceptible),</span>
-<span id="cb157-34"><a href="#cb157-34" tabindex="-1"></a>    <span class="at">duration =</span> day</span>
-<span id="cb157-35"><a href="#cb157-35" tabindex="-1"></a>  )</span>
-<span id="cb157-36"><a href="#cb157-36" tabindex="-1"></a>}</span></code></pre></div>
+<span id="cb157-33"><a href="#cb157-33" tabindex="-1"></a>    <span class="at">infected =</span> <span class="fu">sum</span>(<span class="sc">!</span>susceptible),</span>
+<span id="cb157-34"><a href="#cb157-34" tabindex="-1"></a>    <span class="at">final_size =</span> <span class="fu">mean</span>(<span class="sc">!</span>susceptible),</span>
+<span id="cb157-35"><a href="#cb157-35" tabindex="-1"></a>    <span class="at">duration =</span> day</span>
+<span id="cb157-36"><a href="#cb157-36" tabindex="-1"></a>  )</span>
+<span id="cb157-37"><a href="#cb157-37" tabindex="-1"></a>}</span></code></pre></div>
 <div class="sourceCode" id="cb158"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb158-1"><a href="#cb158-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
 <span id="cb158-2"><a href="#cb158-2" tabindex="-1"></a></span>
 <span id="cb158-3"><a href="#cb158-3" tabindex="-1"></a><span class="co"># 500 epidemics for each definition of contact, one row per epidemic</span></span>
@@ -3399,6 +3408,402 @@ within a single layer, closer and intensity-weighted contacts produce
 smaller, slower and more uncertain epidemics. In the next question
 (RQ5), we try to stop the epidemic on the physical network by choosing
 which students to immunize.</p>
+<!-- ----------------------------------------------------------------------- -->
+</div>
+</div>
+<div id="rq5---containment" class="section level1">
+<h1>RQ5 - Containment</h1>
+<blockquote>
+<p>Which students should be immunized to contain an epidemic, and can
+phone or online data identify them?</p>
+</blockquote>
+<p>How should we choose the vaccination strategy, considering a limited
+number of doses? We work on the physical network used for the disease,
+in three steps:</p>
+<ol style="list-style-type: decimal">
+<li><strong>percolation</strong>: how many students must be immunized in
+order to break the endemic?</li>
+<li><strong>immunization</strong>: how does each strategy change the
+size of the epidemic?</li>
+<li><strong>immunization without proximity data</strong>: can we develop
+an effective immunization strategy without knowing the physical
+network?</li>
+</ol>
+<div id="percolation" class="section level2">
+<h2>Percolation</h2>
+<p><strong>Percolation</strong> is the process of removing nodes and
+their edges from a network. If the giant component breaks into smaller
+parts, the disease will not be able to reach many students. We use as a
+benchmark the <strong>random</strong> removal of nodes, and compare it
+with the removal of the most central ones by <strong>degree</strong>,
+<strong>betweenness</strong> and <strong>PageRank</strong>.</p>
+<div class="sourceCode" id="cb162"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb162-1"><a href="#cb162-1" tabindex="-1"></a><span class="co"># Percolation function</span></span>
+<span id="cb162-2"><a href="#cb162-2" tabindex="-1"></a><span class="co"># remove nodes and compute size of the giant component</span></span>
+<span id="cb162-3"><a href="#cb162-3" tabindex="-1"></a><span class="co"># g: graph to percolate</span></span>
+<span id="cb162-4"><a href="#cb162-4" tabindex="-1"></a><span class="co"># size: nodes to remove</span></span>
+<span id="cb162-5"><a href="#cb162-5" tabindex="-1"></a><span class="co"># d: order of importance of nodes to be removed</span></span>
+<span id="cb162-6"><a href="#cb162-6" tabindex="-1"></a>percolate <span class="ot">&lt;-</span> <span class="cf">function</span>(g, size, d) {</span>
+<span id="cb162-7"><a href="#cb162-7" tabindex="-1"></a>  giant <span class="ot">&lt;-</span> <span class="fu">max</span>(<span class="fu">components</span>(g)<span class="sc">$</span>csize)</span>
+<span id="cb162-8"><a href="#cb162-8" tabindex="-1"></a>  rmv <span class="ot">&lt;-</span> <span class="fu">order</span>(d, <span class="at">decreasing =</span> <span class="cn">TRUE</span>)[<span class="dv">1</span><span class="sc">:</span>size]</span>
+<span id="cb162-9"><a href="#cb162-9" tabindex="-1"></a>  <span class="cf">for</span> (i <span class="cf">in</span> <span class="dv">1</span><span class="sc">:</span>size) {</span>
+<span id="cb162-10"><a href="#cb162-10" tabindex="-1"></a>    giant[i <span class="sc">+</span> <span class="dv">1</span>] <span class="ot">&lt;-</span> <span class="fu">max</span>(<span class="fu">components</span>(<span class="fu">delete_vertices</span>(g, rmv[<span class="dv">1</span><span class="sc">:</span>i]))<span class="sc">$</span>csize)</span>
+<span id="cb162-11"><a href="#cb162-11" tabindex="-1"></a>  }</span>
+<span id="cb162-12"><a href="#cb162-12" tabindex="-1"></a>  giant</span>
+<span id="cb162-13"><a href="#cb162-13" tabindex="-1"></a>}</span>
+<span id="cb162-14"><a href="#cb162-14" tabindex="-1"></a></span>
+<span id="cb162-15"><a href="#cb162-15" tabindex="-1"></a><span class="co"># define colors for strategies</span></span>
+<span id="cb162-16"><a href="#cb162-16" tabindex="-1"></a>strategy_colors <span class="ot">&lt;-</span> <span class="fu">c</span>(</span>
+<span id="cb162-17"><a href="#cb162-17" tabindex="-1"></a>  <span class="at">random =</span> <span class="st">&quot;saddlebrown&quot;</span>, <span class="at">degree =</span> <span class="st">&quot;firebrick&quot;</span>, <span class="at">betweenness =</span> <span class="st">&quot;steelblue&quot;</span>,</span>
+<span id="cb162-18"><a href="#cb162-18" tabindex="-1"></a>  <span class="at">pagerank =</span> <span class="st">&quot;orange&quot;</span>, <span class="at">strength =</span> <span class="st">&quot;purple&quot;</span>, <span class="at">acquantaince =</span> <span class="st">&quot;black&quot;</span>,</span>
+<span id="cb162-19"><a href="#cb162-19" tabindex="-1"></a>  <span class="at">calls =</span> <span class="st">&quot;forestgreen&quot;</span>, <span class="at">sms =</span> <span class="st">&quot;turquoise&quot;</span>, <span class="at">facebook =</span> <span class="st">&quot;royalblue&quot;</span></span>
+<span id="cb162-20"><a href="#cb162-20" tabindex="-1"></a>)</span>
+<span id="cb162-21"><a href="#cb162-21" tabindex="-1"></a></span>
+<span id="cb162-22"><a href="#cb162-22" tabindex="-1"></a>n_students <span class="ot">&lt;-</span> <span class="fu">vcount</span>(bt_disease_graph)</span>
+<span id="cb162-23"><a href="#cb162-23" tabindex="-1"></a>size <span class="ot">&lt;-</span> n_students <span class="sc">-</span> <span class="dv">1</span></span>
+<span id="cb162-24"><a href="#cb162-24" tabindex="-1"></a></span>
+<span id="cb162-25"><a href="#cb162-25" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb162-26"><a href="#cb162-26" tabindex="-1"></a></span>
+<span id="cb162-27"><a href="#cb162-27" tabindex="-1"></a><span class="co"># size of the giant component after each removal</span></span>
+<span id="cb162-28"><a href="#cb162-28" tabindex="-1"></a>percolation <span class="ot">&lt;-</span> <span class="fu">tibble</span>(</span>
+<span id="cb162-29"><a href="#cb162-29" tabindex="-1"></a>  <span class="at">immunized =</span> <span class="dv">0</span><span class="sc">:</span>size,</span>
+<span id="cb162-30"><a href="#cb162-30" tabindex="-1"></a>  <span class="at">random =</span> <span class="fu">percolate</span>(bt_disease_graph, size, <span class="fu">sample</span>(n_students)),</span>
+<span id="cb162-31"><a href="#cb162-31" tabindex="-1"></a>  <span class="at">degree =</span> <span class="fu">percolate</span>(bt_disease_graph, size, <span class="fu">degree</span>(bt_disease_graph)),</span>
+<span id="cb162-32"><a href="#cb162-32" tabindex="-1"></a>  <span class="at">betweenness =</span> <span class="fu">percolate</span>(bt_disease_graph, size, <span class="fu">betweenness</span>(bt_disease_graph, <span class="at">weights =</span> <span class="cn">NA</span>)),</span>
+<span id="cb162-33"><a href="#cb162-33" tabindex="-1"></a>  <span class="at">pagerank =</span> <span class="fu">percolate</span>(bt_disease_graph, size, <span class="fu">page_rank</span>(bt_disease_graph, <span class="at">weights =</span> <span class="cn">NA</span>)<span class="sc">$</span>vector)</span>
+<span id="cb162-34"><a href="#cb162-34" tabindex="-1"></a>)</span></code></pre></div>
+<div class="sourceCode" id="cb163"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb163-1"><a href="#cb163-1" tabindex="-1"></a>percolation <span class="sc">|&gt;</span></span>
+<span id="cb163-2"><a href="#cb163-2" tabindex="-1"></a>  <span class="fu">pivot_longer</span>(<span class="sc">-</span>immunized, <span class="at">names_to =</span> <span class="st">&quot;strategy&quot;</span>, <span class="at">values_to =</span> <span class="st">&quot;giant&quot;</span>) <span class="sc">|&gt;</span></span>
+<span id="cb163-3"><a href="#cb163-3" tabindex="-1"></a>  <span class="fu">ggplot</span>(<span class="fu">aes</span>(<span class="at">x =</span> immunized <span class="sc">/</span> n_students, <span class="at">y =</span> giant <span class="sc">/</span> n_students, <span class="at">color =</span> strategy)) <span class="sc">+</span></span>
+<span id="cb163-4"><a href="#cb163-4" tabindex="-1"></a>  <span class="fu">geom_abline</span>(<span class="at">intercept =</span> <span class="dv">1</span>, <span class="at">slope =</span> <span class="sc">-</span><span class="dv">1</span>, <span class="at">linetype =</span> <span class="st">&quot;dashed&quot;</span>, <span class="at">color =</span> <span class="st">&quot;grey40&quot;</span>) <span class="sc">+</span></span>
+<span id="cb163-5"><a href="#cb163-5" tabindex="-1"></a>  <span class="fu">geom_line</span>(<span class="at">linewidth =</span> <span class="fl">0.8</span>) <span class="sc">+</span></span>
+<span id="cb163-6"><a href="#cb163-6" tabindex="-1"></a>  <span class="fu">scale_color_manual</span>(<span class="at">values =</span> strategy_colors) <span class="sc">+</span></span>
+<span id="cb163-7"><a href="#cb163-7" tabindex="-1"></a>  <span class="fu">labs</span>(</span>
+<span id="cb163-8"><a href="#cb163-8" tabindex="-1"></a>    <span class="at">x =</span> <span class="st">&quot;Share of immunized students&quot;</span>,</span>
+<span id="cb163-9"><a href="#cb163-9" tabindex="-1"></a>    <span class="at">y =</span> <span class="st">&quot;Share of students in the giant component&quot;</span>,</span>
+<span id="cb163-10"><a href="#cb163-10" tabindex="-1"></a>    <span class="at">color =</span> <span class="st">&quot;Strategy&quot;</span>,</span>
+<span id="cb163-11"><a href="#cb163-11" tabindex="-1"></a>    <span class="at">title =</span> <span class="st">&quot;Percolation on the physical network&quot;</span>,</span>
+<span id="cb163-12"><a href="#cb163-12" tabindex="-1"></a>    <span class="at">subtitle =</span> <span class="st">&quot;Dashed line: all the remaining students are still connected&quot;</span></span>
+<span id="cb163-13"><a href="#cb163-13" tabindex="-1"></a>  )</span></code></pre></div>
+<p><img role="img" aria-label src="data:image/png;base64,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" alt style="display: block; margin: auto;" /></p>
+<p>The giant component shrinks also just because we are removing
+students from the network. We compute the share of the
+<strong>remaining</strong> students who are still in the giant
+component, to see whether the network really breaks apart.</p>
+<div class="sourceCode" id="cb164"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb164-1"><a href="#cb164-1" tabindex="-1"></a>percolation <span class="sc">|&gt;</span></span>
+<span id="cb164-2"><a href="#cb164-2" tabindex="-1"></a>  <span class="fu">filter</span>(immunized <span class="sc">%in%</span> <span class="fu">round</span>(<span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.3</span>, <span class="fl">0.5</span>, <span class="fl">0.7</span>, <span class="fl">0.8</span>) <span class="sc">*</span> n_students)) <span class="sc">|&gt;</span></span>
+<span id="cb164-3"><a href="#cb164-3" tabindex="-1"></a>  <span class="fu">mutate</span>(</span>
+<span id="cb164-4"><a href="#cb164-4" tabindex="-1"></a>    <span class="fu">across</span>(<span class="sc">-</span>immunized, <span class="cf">function</span>(x) x <span class="sc">/</span> (n_students <span class="sc">-</span> immunized)),</span>
+<span id="cb164-5"><a href="#cb164-5" tabindex="-1"></a>    <span class="at">imm_share =</span> scales<span class="sc">::</span><span class="fu">percent</span>(immunized <span class="sc">/</span> n_students, <span class="at">accuracy =</span> <span class="dv">1</span>)</span>
+<span id="cb164-6"><a href="#cb164-6" tabindex="-1"></a>    ) <span class="sc">|&gt;</span></span>
+<span id="cb164-7"><a href="#cb164-7" tabindex="-1"></a>  <span class="fu">relocate</span>(imm_share) <span class="sc">|&gt;</span></span>
+<span id="cb164-8"><a href="#cb164-8" tabindex="-1"></a>  <span class="fu">show_table</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div>
+<table>
+<thead>
+<tr class="header">
+<th align="left">imm_share</th>
+<th align="right">immunized</th>
+<th align="right">random</th>
+<th align="right">degree</th>
+<th align="right">betweenness</th>
+<th align="right">pagerank</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">10%</td>
+<td align="right">67</td>
+<td align="right">1.00</td>
+<td align="right">1.00</td>
+<td align="right">0.99</td>
+<td align="right">1.00</td>
+</tr>
+<tr class="even">
+<td align="left">30%</td>
+<td align="right">201</td>
+<td align="right">1.00</td>
+<td align="right">0.99</td>
+<td align="right">0.97</td>
+<td align="right">0.99</td>
+</tr>
+<tr class="odd">
+<td align="left">50%</td>
+<td align="right">335</td>
+<td align="right">0.99</td>
+<td align="right">0.98</td>
+<td align="right">0.93</td>
+<td align="right">0.98</td>
+</tr>
+<tr class="even">
+<td align="left">70%</td>
+<td align="right">469</td>
+<td align="right">0.98</td>
+<td align="right">0.83</td>
+<td align="right">0.75</td>
+<td align="right">0.78</td>
+</tr>
+<tr class="odd">
+<td align="left">80%</td>
+<td align="right">536</td>
+<td align="right">0.96</td>
+<td align="right">0.51</td>
+<td align="right">0.05</td>
+<td align="right">0.38</td>
+</tr>
+</tbody>
+</table>
+<p>The physical network is very <strong>hard to break</strong>. After
+immunizing half the students, at least 93% of the remaining ones are
+still connected, whatever the strategy: the curves almost follow the
+dashed line. The network starts to break apart only when about 70% of
+the students are immunized.</p>
+<p>The most effective strategy is <strong>betweenness</strong>, which
+removes bridges first: with 80% of immunized students, only 5% of the
+remaining ones are in the giant component, against 51% for the degree,
+38% for pagerank and 96% for the random choice. The reason for this is
+the density: with about 45 contacts for each students, there is almost
+always an alternative path. To increase the effectiveness of the
+immunization, we should pair vaccination with other <strong>strategies
+aimed at reducing the density</strong> of the network, such as social
+distancing and curfews.</p>
+</div>
+<div id="immunization" class="section level2">
+<h2>Immunization</h2>
+<p>The giant component only tells us who the disease
+<strong>could</strong> reach, not who it <strong>will</strong> reach. To
+evaluate a more realistic strategy we have to simulate the epidemic. We
+use our SIR model with the weighted contagion, the most realistic
+version analyzed in RQ4, and remove the immunized students from the
+matrix of the probabilities.</p>
+<p>To the previous strategies we then add the <strong>strength</strong>,
+or weighted degree, which is the total numbers of scans of a student.
+The strength measures how much time a student spends with others.</p>
+<p>For each strategy and number of doses we run 500 epidemics.</p>
+<div class="sourceCode" id="cb165"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb165-1"><a href="#cb165-1" tabindex="-1"></a>scores <span class="ot">&lt;-</span> <span class="fu">list</span>(</span>
+<span id="cb165-2"><a href="#cb165-2" tabindex="-1"></a>  <span class="at">degree =</span> <span class="fu">degree</span>(bt_disease_graph),</span>
+<span id="cb165-3"><a href="#cb165-3" tabindex="-1"></a>  <span class="at">betweenness =</span> <span class="fu">betweenness</span>(bt_disease_graph, <span class="at">weights =</span> <span class="cn">NA</span>),</span>
+<span id="cb165-4"><a href="#cb165-4" tabindex="-1"></a>  <span class="at">pagerank =</span> <span class="fu">page_rank</span>(bt_disease_graph, <span class="at">weights =</span> <span class="cn">NA</span>)<span class="sc">$</span>vector,</span>
+<span id="cb165-5"><a href="#cb165-5" tabindex="-1"></a>  <span class="at">strength =</span> <span class="fu">strength</span>(bt_disease_graph)</span>
+<span id="cb165-6"><a href="#cb165-6" tabindex="-1"></a>)</span>
+<span id="cb165-7"><a href="#cb165-7" tabindex="-1"></a></span>
+<span id="cb165-8"><a href="#cb165-8" tabindex="-1"></a><span class="co"># choose who to vaccinate</span></span>
+<span id="cb165-9"><a href="#cb165-9" tabindex="-1"></a>choose_immunized <span class="ot">&lt;-</span> <span class="cf">function</span>(strategy, doses) {</span>
+<span id="cb165-10"><a href="#cb165-10" tabindex="-1"></a>  <span class="cf">if</span> (strategy <span class="sc">==</span> <span class="st">&quot;random&quot;</span>) {</span>
+<span id="cb165-11"><a href="#cb165-11" tabindex="-1"></a>    <span class="fu">return</span>(<span class="fu">sample</span>(n_students, doses))</span>
+<span id="cb165-12"><a href="#cb165-12" tabindex="-1"></a>  }</span>
+<span id="cb165-13"><a href="#cb165-13" tabindex="-1"></a>  <span class="cf">if</span> (strategy <span class="sc">==</span> <span class="st">&quot;acquaintance&quot;</span>) {</span>
+<span id="cb165-14"><a href="#cb165-14" tabindex="-1"></a>    <span class="fu">return</span>(<span class="fu">choose_acquaintances</span>(doses))</span>
+<span id="cb165-15"><a href="#cb165-15" tabindex="-1"></a>  }</span>
+<span id="cb165-16"><a href="#cb165-16" tabindex="-1"></a>  <span class="co"># ties in random order</span></span>
+<span id="cb165-17"><a href="#cb165-17" tabindex="-1"></a>  <span class="fu">order</span>(scores[[strategy]], <span class="fu">runif</span>(n_students), <span class="at">decreasing =</span> <span class="cn">TRUE</span>)[<span class="dv">1</span><span class="sc">:</span>doses]</span>
+<span id="cb165-18"><a href="#cb165-18" tabindex="-1"></a>}</span>
+<span id="cb165-19"><a href="#cb165-19" tabindex="-1"></a></span>
+<span id="cb165-20"><a href="#cb165-20" tabindex="-1"></a>simulate_immunization <span class="ot">&lt;-</span> <span class="cf">function</span>(strategy, share, <span class="at">simulations =</span> <span class="dv">500</span>) {</span>
+<span id="cb165-21"><a href="#cb165-21" tabindex="-1"></a>  doses <span class="ot">&lt;-</span> <span class="fu">round</span>(share <span class="sc">*</span> n_students)</span>
+<span id="cb165-22"><a href="#cb165-22" tabindex="-1"></a>  infected <span class="ot">&lt;-</span> <span class="fu">map_dbl</span>(<span class="dv">1</span><span class="sc">:</span>simulations, <span class="cf">function</span>(i) {</span>
+<span id="cb165-23"><a href="#cb165-23" tabindex="-1"></a>    immunized <span class="ot">&lt;-</span> <span class="fu">choose_immunized</span>(strategy, doses)</span>
+<span id="cb165-24"><a href="#cb165-24" tabindex="-1"></a>    <span class="fu">simulate_sir</span>(contagion_weighted[<span class="sc">-</span>immunized, <span class="sc">-</span>immunized], t_I)<span class="sc">$</span>infected</span>
+<span id="cb165-25"><a href="#cb165-25" tabindex="-1"></a>  })</span>
+<span id="cb165-26"><a href="#cb165-26" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
+<span id="cb165-27"><a href="#cb165-27" tabindex="-1"></a>    <span class="at">strategy =</span> strategy,</span>
+<span id="cb165-28"><a href="#cb165-28" tabindex="-1"></a>    <span class="at">doses =</span> share,</span>
+<span id="cb165-29"><a href="#cb165-29" tabindex="-1"></a>    <span class="at">mean_size =</span> <span class="fu">mean</span>(infected <span class="sc">/</span> n_students),</span>
+<span id="cb165-30"><a href="#cb165-30" tabindex="-1"></a>    <span class="at">share_large =</span> <span class="fu">mean</span>(infected <span class="sc">/</span> n_students <span class="sc">&gt;=</span> <span class="fl">0.1</span>)</span>
+<span id="cb165-31"><a href="#cb165-31" tabindex="-1"></a>  )</span>
+<span id="cb165-32"><a href="#cb165-32" tabindex="-1"></a>}</span></code></pre></div>
+<div class="sourceCode" id="cb166"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb166-1"><a href="#cb166-1" tabindex="-1"></a>dose_shares <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="fl">0.05</span>, <span class="fl">0.1</span>, <span class="fl">0.2</span>, <span class="fl">0.3</span>, <span class="fl">0.5</span>)</span>
+<span id="cb166-2"><a href="#cb166-2" tabindex="-1"></a></span>
+<span id="cb166-3"><a href="#cb166-3" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb166-4"><a href="#cb166-4" tabindex="-1"></a></span>
+<span id="cb166-5"><a href="#cb166-5" tabindex="-1"></a>immunization <span class="ot">&lt;-</span> <span class="fu">expand_grid</span>(</span>
+<span id="cb166-6"><a href="#cb166-6" tabindex="-1"></a>  <span class="at">strategy =</span> <span class="fu">c</span>(<span class="st">&quot;random&quot;</span>, <span class="st">&quot;degree&quot;</span>, <span class="st">&quot;betweenness&quot;</span>, <span class="st">&quot;pagerank&quot;</span>, <span class="st">&quot;strength&quot;</span>),</span>
+<span id="cb166-7"><a href="#cb166-7" tabindex="-1"></a>  <span class="at">share =</span> dose_shares</span>
+<span id="cb166-8"><a href="#cb166-8" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
+<span id="cb166-9"><a href="#cb166-9" tabindex="-1"></a>  <span class="fu">pmap_dfr</span>(simulate_immunization)</span>
+<span id="cb166-10"><a href="#cb166-10" tabindex="-1"></a></span>
+<span id="cb166-11"><a href="#cb166-11" tabindex="-1"></a><span class="co"># without vaccine: weighted epidemics as in RQ4</span></span>
+<span id="cb166-12"><a href="#cb166-12" tabindex="-1"></a>no_vaccine <span class="ot">&lt;-</span> contact_outcomes <span class="sc">|&gt;</span></span>
+<span id="cb166-13"><a href="#cb166-13" tabindex="-1"></a>  <span class="fu">filter</span>(definition <span class="sc">==</span> <span class="st">&quot;within 0.5m, weighted&quot;</span>) <span class="sc">|&gt;</span></span>
+<span id="cb166-14"><a href="#cb166-14" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
+<span id="cb166-15"><a href="#cb166-15" tabindex="-1"></a>    <span class="at">doses =</span> <span class="dv">0</span>,</span>
+<span id="cb166-16"><a href="#cb166-16" tabindex="-1"></a>    <span class="at">mean_size =</span> <span class="fu">mean</span>(final_size),</span>
+<span id="cb166-17"><a href="#cb166-17" tabindex="-1"></a>    <span class="at">share_large =</span> <span class="fu">mean</span>(final_size <span class="sc">&gt;=</span> <span class="fl">0.1</span>)</span>
+<span id="cb166-18"><a href="#cb166-18" tabindex="-1"></a>  )</span>
+<span id="cb166-19"><a href="#cb166-19" tabindex="-1"></a>no_vaccine</span></code></pre></div>
+<pre><code>## # A tibble: 1 × 3
+##   doses mean_size share_large
+##   &lt;dbl&gt;     &lt;dbl&gt;       &lt;dbl&gt;
+## 1     0     0.517        0.72</code></pre>
+<p>The dashed line shows what we would observe if each dose protected
+only the person who receives it: the distance from this line is the
+<strong>indirect protection</strong> given to the others.</p>
+<div class="sourceCode" id="cb168"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb168-1"><a href="#cb168-1" tabindex="-1"></a>plot_immunization <span class="ot">&lt;-</span> <span class="cf">function</span>(results, title) {</span>
+<span id="cb168-2"><a href="#cb168-2" tabindex="-1"></a>  <span class="co"># every curve starts from the epidemics without vaccination</span></span>
+<span id="cb168-3"><a href="#cb168-3" tabindex="-1"></a>  start <span class="ot">&lt;-</span> <span class="fu">expand_grid</span>(</span>
+<span id="cb168-4"><a href="#cb168-4" tabindex="-1"></a>    <span class="at">strategy =</span> <span class="fu">unique</span>(results<span class="sc">$</span>strategy),</span>
+<span id="cb168-5"><a href="#cb168-5" tabindex="-1"></a>    no_vaccine</span>
+<span id="cb168-6"><a href="#cb168-6" tabindex="-1"></a>  )</span>
+<span id="cb168-7"><a href="#cb168-7" tabindex="-1"></a>  </span>
+<span id="cb168-8"><a href="#cb168-8" tabindex="-1"></a>  <span class="fu">bind_rows</span>(start, results) <span class="sc">|&gt;</span></span>
+<span id="cb168-9"><a href="#cb168-9" tabindex="-1"></a>    <span class="fu">ggplot</span>(<span class="fu">aes</span>(<span class="at">x =</span> doses, <span class="at">y =</span> mean_size, <span class="at">color =</span> strategy)) <span class="sc">+</span></span>
+<span id="cb168-10"><a href="#cb168-10" tabindex="-1"></a>    <span class="fu">geom_abline</span>(</span>
+<span id="cb168-11"><a href="#cb168-11" tabindex="-1"></a>      <span class="at">intercept =</span> no_vaccine<span class="sc">$</span>mean_size,</span>
+<span id="cb168-12"><a href="#cb168-12" tabindex="-1"></a>      <span class="at">slope =</span> <span class="sc">-</span>no_vaccine<span class="sc">$</span>mean_size,</span>
+<span id="cb168-13"><a href="#cb168-13" tabindex="-1"></a>      <span class="at">linetype =</span> <span class="st">&quot;dashed&quot;</span>,</span>
+<span id="cb168-14"><a href="#cb168-14" tabindex="-1"></a>      <span class="at">color =</span> <span class="st">&quot;grey40&quot;</span></span>
+<span id="cb168-15"><a href="#cb168-15" tabindex="-1"></a>    ) <span class="sc">+</span></span>
+<span id="cb168-16"><a href="#cb168-16" tabindex="-1"></a>    <span class="fu">geom_line</span>(<span class="at">linewidth =</span> <span class="fl">0.8</span>) <span class="sc">+</span></span>
+<span id="cb168-17"><a href="#cb168-17" tabindex="-1"></a>    <span class="fu">geom_point</span>(<span class="at">size =</span> <span class="dv">2</span>) <span class="sc">+</span></span>
+<span id="cb168-18"><a href="#cb168-18" tabindex="-1"></a>    <span class="fu">scale_color_manual</span>(<span class="at">values =</span> strategy_colors) <span class="sc">+</span></span>
+<span id="cb168-19"><a href="#cb168-19" tabindex="-1"></a>    <span class="fu">scale_x_continuous</span>(<span class="at">labels =</span> scales<span class="sc">::</span>percent) <span class="sc">+</span></span>
+<span id="cb168-20"><a href="#cb168-20" tabindex="-1"></a>    <span class="fu">scale_y_continuous</span>(<span class="at">labels =</span> scales<span class="sc">::</span>percent) <span class="sc">+</span></span>
+<span id="cb168-21"><a href="#cb168-21" tabindex="-1"></a>    <span class="fu">labs</span>(</span>
+<span id="cb168-22"><a href="#cb168-22" tabindex="-1"></a>      <span class="at">x =</span> <span class="st">&quot;Immunized students&quot;</span>,</span>
+<span id="cb168-23"><a href="#cb168-23" tabindex="-1"></a>      <span class="at">y =</span> <span class="st">&quot;Mean share of infected students&quot;</span>,</span>
+<span id="cb168-24"><a href="#cb168-24" tabindex="-1"></a>      <span class="at">color =</span> <span class="st">&quot;Strategy&quot;</span>,</span>
+<span id="cb168-25"><a href="#cb168-25" tabindex="-1"></a>      <span class="at">title =</span> title,</span>
+<span id="cb168-26"><a href="#cb168-26" tabindex="-1"></a>      <span class="at">subtitle =</span> <span class="st">&quot;Mean of 500 simulations. Dashed line: no indirect protection&quot;</span></span>
+<span id="cb168-27"><a href="#cb168-27" tabindex="-1"></a>    )</span>
+<span id="cb168-28"><a href="#cb168-28" tabindex="-1"></a>}</span>
+<span id="cb168-29"><a href="#cb168-29" tabindex="-1"></a></span>
+<span id="cb168-30"><a href="#cb168-30" tabindex="-1"></a><span class="fu">plot_immunization</span>(immunization, <span class="st">&quot;Immunization of the physical network&quot;</span>)</span></code></pre></div>
+<p><img role="img" aria-label src="data:image/png;base64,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" alt style="display: block; margin: auto;" /></p>
+<div class="sourceCode" id="cb169"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb169-1"><a href="#cb169-1" tabindex="-1"></a><span class="co"># mean share of infected students</span></span>
+<span id="cb169-2"><a href="#cb169-2" tabindex="-1"></a>immunization <span class="sc">|&gt;</span></span>
+<span id="cb169-3"><a href="#cb169-3" tabindex="-1"></a>  <span class="fu">select</span>(<span class="sc">-</span>share_large) <span class="sc">|&gt;</span></span>
+<span id="cb169-4"><a href="#cb169-4" tabindex="-1"></a>  <span class="fu">pivot_wider</span>(<span class="at">names_from =</span> strategy, <span class="at">values_from =</span> mean_size) <span class="sc">|&gt;</span></span>
+<span id="cb169-5"><a href="#cb169-5" tabindex="-1"></a>  <span class="fu">show_table</span>()</span></code></pre></div>
+<table>
+<thead>
+<tr class="header">
+<th align="right">doses</th>
+<th align="right">random</th>
+<th align="right">degree</th>
+<th align="right">betweenness</th>
+<th align="right">pagerank</th>
+<th align="right">strength</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="right">0.05</td>
+<td align="right">0.449</td>
+<td align="right">0.394</td>
+<td align="right">0.413</td>
+<td align="right">0.394</td>
+<td align="right">0.422</td>
+</tr>
+<tr class="even">
+<td align="right">0.10</td>
+<td align="right">0.392</td>
+<td align="right">0.265</td>
+<td align="right">0.294</td>
+<td align="right">0.280</td>
+<td align="right">0.282</td>
+</tr>
+<tr class="odd">
+<td align="right">0.20</td>
+<td align="right">0.284</td>
+<td align="right">0.037</td>
+<td align="right">0.091</td>
+<td align="right">0.036</td>
+<td align="right">0.058</td>
+</tr>
+<tr class="even">
+<td align="right">0.30</td>
+<td align="right">0.207</td>
+<td align="right">0.008</td>
+<td align="right">0.008</td>
+<td align="right">0.008</td>
+<td align="right">0.007</td>
+</tr>
+<tr class="odd">
+<td align="right">0.50</td>
+<td align="right">0.048</td>
+<td align="right">0.003</td>
+<td align="right">0.003</td>
+<td align="right">0.003</td>
+<td align="right">0.002</td>
+</tr>
+</tbody>
+</table>
+<div class="sourceCode" id="cb170"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb170-1"><a href="#cb170-1" tabindex="-1"></a><span class="co"># share of large epidemics</span></span>
+<span id="cb170-2"><a href="#cb170-2" tabindex="-1"></a>immunization <span class="sc">|&gt;</span></span>
+<span id="cb170-3"><a href="#cb170-3" tabindex="-1"></a>  <span class="fu">select</span>(<span class="sc">-</span>mean_size) <span class="sc">|&gt;</span></span>
+<span id="cb170-4"><a href="#cb170-4" tabindex="-1"></a>  <span class="fu">pivot_wider</span>(<span class="at">names_from =</span> strategy, <span class="at">values_from =</span> share_large) <span class="sc">|&gt;</span></span>
+<span id="cb170-5"><a href="#cb170-5" tabindex="-1"></a>  <span class="fu">show_table</span>()</span></code></pre></div>
+<table>
+<thead>
+<tr class="header">
+<th align="right">doses</th>
+<th align="right">random</th>
+<th align="right">degree</th>
+<th align="right">betweenness</th>
+<th align="right">pagerank</th>
+<th align="right">strength</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="right">0.05</td>
+<td align="right">0.680</td>
+<td align="right">0.642</td>
+<td align="right">0.668</td>
+<td align="right">0.644</td>
+<td align="right">0.672</td>
+</tr>
+<tr class="even">
+<td align="right">0.10</td>
+<td align="right">0.646</td>
+<td align="right">0.540</td>
+<td align="right">0.570</td>
+<td align="right">0.570</td>
+<td align="right">0.566</td>
+</tr>
+<tr class="odd">
+<td align="right">0.20</td>
+<td align="right">0.574</td>
+<td align="right">0.132</td>
+<td align="right">0.326</td>
+<td align="right">0.124</td>
+<td align="right">0.222</td>
+</tr>
+<tr class="even">
+<td align="right">0.30</td>
+<td align="right">0.544</td>
+<td align="right">0.000</td>
+<td align="right">0.000</td>
+<td align="right">0.004</td>
+<td align="right">0.000</td>
+</tr>
+<tr class="odd">
+<td align="right">0.50</td>
+<td align="right">0.256</td>
+<td align="right">0.000</td>
+<td align="right">0.000</td>
+<td align="right">0.000</td>
+<td align="right">0.000</td>
+</tr>
+</tbody>
+</table>
+<p>Immunization <strong>works better</strong> than percolation suggests.
+With vaccines given to 20% of the students with the highest degree, the
+mean share of infected students falls from 52% to 4%; with 30% there are
+no more large epidemics. Yet with 30% of immunized students the network
+is still practically all connected. The disease does not need a
+disconnected network to stop spreading: it is enough that each infected
+student infects, on average, less than one other student (<span class="math inline">\(R_0 &lt; 1\)</span>).</p>
+<p>The choice of the students to immunize <strong>matters</strong>. With
+random choices, 20% of doses still leave 28% of the students infected,
+and we have a large epidemic in more than half of the simulations. Even
+so, random choice still does better than the dashed line (no
+vaccination): every immunized student also protects others.</p>
+<p>We see that the simplest measure, <strong>degree</strong>, is enough,
+and gets the best result. The betweenness, the best strategy for
+percolation, is here less effective at the 20% mark. The strength does
+not improve on the degree, probably because in this case, a high
+strength often comes from many scans within the same few people, while a
+high degree translates to many different people to potentially
+infect.</p>
 </div>
 </div>
 <div id="references" class="section level1">
