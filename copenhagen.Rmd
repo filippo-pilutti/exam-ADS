@@ -2756,7 +2756,36 @@ alternatives |>
 ```
 
 
+Even without knowing anything about physical contacts, choosing a vaccination strategy following the other layers networks still gets us good immunization results. Every strategy is better than the random choice, even if none is as good as the physical network. Vaccinating 30% of the students, the mean share of infected students is 21% with the random choice, about 11% using Facebook's network or the acquaintance strategy, 6% with the text messages and 4% with the calls, against 1% with the physical degree.
 
+Phone data works better than Facebook, even though they contain far fewer edges: as seen previously, phone ties are associated with more time spent together than Facebook friendships. Students chosen with the calls have slightly more contacts than those with Facebook (76 against 72), and clearly more scans. 
+
+Acquaintance immunization needs no data at all, and gets a good result (as good as Facebook). The friendship paradox can be clearly seen from the table: the students named by others have on average 57 contacts, against 44 of the students chosen at random. The advantage is present, but moderate, because this network has no extreme hubs; on a scale-free network we would expect a larger one.
+
+## Conclusions on RQ5
+
+The physical network is too dense and **cannot be broken apart** with a realistic number of node removals (vaccine doses), but the **epidemic can be stopped**: immunizing the 20-30% most connected students is enough. Phone and online data **can replace proximity data** in part: calls and text messages are the best substitutes, and acquaintance immunization is a good alternative when no data is available.
+
+
+
+# Conclusions
+
+**How does the definition of a social link change the structure of a social network and the way things spread on it?**
+
+The same students form very different networks, based on how they interact with each other.
+
+* **Proximity** gives a dense network without extreme hubs, in which two students are on average two steps apart. A disease spreads easily, and the network cannot be broken apart with percolation.
+* **Facebook** gives a sparser network, with larger groups and fewer highly connected students. It is almost as vulnerable as the physical one.
+* **Calls and text messages** give a network composed of small circles of close friends. News hardly spreads on it, and cannot reach everyone.
+
+These networks are different but not independent. Phone ties are almost all contained in the physical and Facebook networks. This has a practical consequence: when proximity data are missing, phone data are a good guide to choose whom to immunize against a disease that spreads by proximity. 
+
+**Limitations.**
+
+* We aggregated four weeks of contacts into static networks, ignoring the order in which they happened. A real-life disease can only follow contacts in chronological order.
+* We observe only the participants, ignoring contacts with other people outside of the study.
+* Bluetooth measures distance only approximately and every 5 minutes. The choice of the rssi value threshold is arbitrary.
+* The parameters of the contagion are hypothetical: we cannot predict a real epidemic.
 
 
 
